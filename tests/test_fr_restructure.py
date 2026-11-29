@@ -194,7 +194,7 @@ class FrenchHomepageContractTests(unittest.TestCase):
     def test_work_embeds_show_lazy_players_with_thumbnails(self):
         page = load_page("fr/index.html")
         sources = [frame["src"] for frame in page.iframes]
-        self.assertEqual(3, len([src for src in sources if src.startswith("https://www.youtube-nocookie.com/embed/")]))
+        self.assertEqual(4, len([src for src in sources if src.startswith("https://www.youtube-nocookie.com/embed/")]))
         for frame in page.iframes:
             self.assertEqual("lazy", frame.get("loading"))
             self.assertNotIn("autoplay=1", frame["src"])
