@@ -514,6 +514,13 @@
   border: 1px solid var(--fr-line);
 }
 
+/* 作品が3列で割り切れないとき、最後の1枚が空きマス（暗い背景）を残さないよう2列分に広げる */
+@media (min-width: 1024px) {
+  .fr-works > .fr-work:last-child:nth-child(3n + 2) {
+    grid-column: span 2;
+  }
+}
+
 .fr-work {
   display: flex;
   min-width: 0;

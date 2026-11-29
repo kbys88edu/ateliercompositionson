@@ -89,6 +89,61 @@ html body.acs-editorial.acs-editorial :is(
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12), inset 0 1px 2px rgba(0, 0, 0, 0.08);
 }
 
+/* ---- 枠付きリンク（ページ下部の相談ボタン・小さなリンクボタン）もガラス＋角丸 ---- */
+html body.acs-editorial.acs-editorial :is(
+  .acs-consultation__booking,
+  .acs-consultation__links a,
+  .acs-text-link,
+  .ja-study-family a,
+  .ja-faq__more,
+  .qh .qmore a,
+  .qh .qbody a:not(.qbtn),
+  .qh .qfoot a
+) {
+  background-color: rgba(255, 255, 255, 0.1);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  border-radius: 8px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.10), 0 1px 1px rgba(0, 0, 0, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.55);
+  transition: background-color .25s ease, box-shadow .25s ease, transform .25s ease;
+}
+
+html body.acs-editorial.acs-editorial .acs-consultation__booking { border-radius: 12px; }
+
+html body.acs-editorial.acs-editorial :is(
+  .acs-consultation__booking,
+  .acs-consultation__links a,
+  .acs-text-link,
+  .ja-study-family a,
+  .ja-faq__more,
+  .qh .qmore a,
+  .qh .qbody a:not(.qbtn),
+  .qh .qfoot a
+):hover {
+  background-color: rgba(255, 255, 255, 0.2);
+  color: #111;
+  transform: translateY(-1px);
+  box-shadow: 0 5px 12px rgba(0, 0, 0, 0.14), 0 1px 2px rgba(0, 0, 0, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.6);
+}
+
+/* ---- 予約フォームの送信ボタン（黒い塗りボタン） ---- */
+html body.acs-editorial.acs-editorial .submit-row button {
+  border-radius: 12px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.10), 0 1px 1px rgba(0, 0, 0, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  transition: background-image .25s ease, box-shadow .25s ease, transform .25s ease;
+}
+
+html body.acs-editorial.acs-editorial .submit-row button:hover {
+  background-image: linear-gradient(rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0.2));
+  transform: translateY(-1px);
+  box-shadow: 0 5px 12px rgba(0, 0, 0, 0.14), 0 1px 2px rgba(0, 0, 0, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+}
+
+html body.acs-editorial.acs-editorial .submit-row button:active {
+  transform: translateY(0);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12), inset 0 1px 2px rgba(0, 0, 0, 0.12);
+}
+
 @media (prefers-reduced-motion: reduce) {
-  html body.acs-editorial.acs-editorial :is(.button, .btn, .acs-btn, .qbtn) { transition: none; transform: none; }
+  html body.acs-editorial.acs-editorial :is(.button, .btn, .acs-btn, .qbtn, .acs-consultation__booking, .acs-consultation__links a, .qh .qmore a, .qh .qbody a, .qh .qfoot a, .submit-row button) { transition: none; transform: none; }
 }
