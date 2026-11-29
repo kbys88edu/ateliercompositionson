@@ -1,0 +1,94 @@
+/* ガラス風（グラスモーフィズム）ボタン
+   ホバー時: .glass-button:hover { background-color: rgba(255,255,255,0.2); }
+   各ページの最後に読み込み、既存のボタン指定より優先させる。 */
+
+/* 枠ボタン（背景なし／白）→ ほぼ透明のガラス */
+html body.acs-editorial.acs-editorial :is(
+  .button.secondary,
+  .btn:not(.primary),
+  .acs-btn:not(.acs-btn--primary),
+  .qbtn.o
+) {
+  background-color: rgba(255, 255, 255, 0.1);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  transition: background-color .25s ease, background-image .25s ease, opacity .25s ease;
+}
+
+html body.acs-editorial.acs-editorial :is(
+  .button.secondary,
+  .btn:not(.primary),
+  .acs-btn:not(.acs-btn--primary),
+  .qbtn.o
+):hover {
+  background-color: rgba(255, 255, 255, 0.2);
+  opacity: 1;
+}
+
+/* 塗りボタン（黒）→ ホバーで白を20%重ねる */
+html body.acs-editorial.acs-editorial :is(
+  .button.primary,
+  .btn.primary,
+  .acs-btn--primary,
+  .qbtn:not(.o)
+) {
+  transition: background-image .25s ease, opacity .25s ease;
+}
+
+html body.acs-editorial.acs-editorial :is(
+  .button.primary,
+  .btn.primary,
+  .acs-btn--primary,
+  .qbtn:not(.o)
+):hover {
+  background-image: linear-gradient(rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0.2));
+  opacity: 1;
+}
+
+/* 角丸と、ごく控えめな立体感（上の薄いハイライトと下の影）。ホバーで少し浮く */
+html body.acs-editorial.acs-editorial :is(
+  .button.secondary,
+  .btn:not(.primary),
+  .acs-btn:not(.acs-btn--primary),
+  .qbtn.o,
+  .button.primary,
+  .btn.primary,
+  .acs-btn--primary,
+  .qbtn:not(.o)
+) {
+  border-radius: 12px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.10), 0 1px 1px rgba(0, 0, 0, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.55);
+  transition: background-color .25s ease, background-image .25s ease, opacity .25s ease, box-shadow .25s ease, transform .25s ease;
+}
+
+html body.acs-editorial.acs-editorial :is(
+  .button.secondary,
+  .btn:not(.primary),
+  .acs-btn:not(.acs-btn--primary),
+  .qbtn.o,
+  .button.primary,
+  .btn.primary,
+  .acs-btn--primary,
+  .qbtn:not(.o)
+):hover {
+  transform: translateY(-1px);
+  box-shadow: 0 5px 12px rgba(0, 0, 0, 0.14), 0 1px 2px rgba(0, 0, 0, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.6);
+}
+
+html body.acs-editorial.acs-editorial :is(
+  .button.secondary,
+  .btn:not(.primary),
+  .acs-btn:not(.acs-btn--primary),
+  .qbtn.o,
+  .button.primary,
+  .btn.primary,
+  .acs-btn--primary,
+  .qbtn:not(.o)
+):active {
+  transform: translateY(0);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12), inset 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html body.acs-editorial.acs-editorial :is(.button, .btn, .acs-btn, .qbtn) { transition: none; transform: none; }
+}
