@@ -156,3 +156,6 @@ html[lang="ja"] body.acs-editorial:not(.qh):not(.lesson-detail-page) main > sect
   .acs-editorial main > :is(h1, .lead, .actions) { margin-left: var(--qp-pad, 20px); }
   .acs-editorial main > section[aria-label="無料相談"] > .acs-container { padding-left: var(--qp-pad); }
 }
+
+/* 料金カードは背景なし（lesson-detail-final.css の白背景指定より詳細度を上げて上書き） */
+body.lesson-detail-page.acs-editorial :is(.price, .price-card) { background: none; }
