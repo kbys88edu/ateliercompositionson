@@ -144,6 +144,115 @@ html body.acs-editorial.acs-editorial .submit-row button:active {
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12), inset 0 1px 2px rgba(0, 0, 0, 0.12);
 }
 
+/* ---- 今どきのすりガラス調（フラットな半透明、細い縁、広く薄い影。グラデーションや内側の影は使わない） ---- */
+html body.acs-editorial.acs-editorial :is(
+  .button.secondary,
+  .btn:not(.primary),
+  .acs-btn:not(.acs-btn--primary),
+  .qbtn.o,
+  .acs-consultation__booking,
+  .acs-consultation__links a,
+  .acs-text-link,
+  .ja-study-family a,
+  .ja-faq__more,
+  .qh .qmore a,
+  .qh .qbody a:not(.qbtn),
+  .qh .qfoot a
+) {
+  background-color: rgba(255, 255, 255, 0.55);
+  background-image: none;
+  border-color: rgba(17, 17, 17, 0.16);
+  -webkit-backdrop-filter: blur(14px) saturate(1.4);
+  backdrop-filter: blur(14px) saturate(1.4);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 6px 20px rgba(0, 0, 0, 0.06);
+}
+
+html body.acs-editorial.acs-editorial :is(
+  .button.secondary,
+  .btn:not(.primary),
+  .acs-btn:not(.acs-btn--primary),
+  .qbtn.o,
+  .acs-consultation__booking,
+  .acs-consultation__links a,
+  .acs-text-link,
+  .ja-study-family a,
+  .ja-faq__more,
+  .qh .qmore a,
+  .qh .qbody a:not(.qbtn),
+  .qh .qfoot a
+):hover {
+  background-color: rgba(255, 255, 255, 0.78);
+  background-image: none;
+  border-color: rgba(17, 17, 17, 0.26);
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.05), 0 10px 28px rgba(0, 0, 0, 0.09);
+}
+
+html body.acs-editorial.acs-editorial :is(
+  .button.secondary,
+  .btn:not(.primary),
+  .acs-btn:not(.acs-btn--primary),
+  .qbtn.o,
+  .acs-consultation__booking,
+  .acs-consultation__links a,
+  .acs-text-link,
+  .ja-study-family a,
+  .ja-faq__more,
+  .qh .qmore a,
+  .qh .qbody a:not(.qbtn),
+  .qh .qfoot a
+):active {
+  background-color: rgba(255, 255, 255, 0.66);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+}
+
+/* 黒い塗りボタンも、ベタ塗りにやわらかい影だけ。ホバーで白を重ねて少し明るく */
+html body.acs-editorial.acs-editorial :is(
+  .button.primary,
+  .btn.primary,
+  .acs-btn--primary,
+  .qbtn:not(.o),
+  .submit-row button
+) {
+  background-image: none;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18), 0 8px 20px rgba(0, 0, 0, 0.12);
+}
+
+html body.acs-editorial.acs-editorial :is(
+  .button.primary,
+  .btn.primary,
+  .acs-btn--primary,
+  .qbtn:not(.o),
+  .submit-row button
+):hover {
+  background-image: linear-gradient(rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.16));
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2), 0 12px 28px rgba(0, 0, 0, 0.16);
+}
+
+html body.acs-editorial.acs-editorial :is(
+  .button.primary,
+  .btn.primary,
+  .acs-btn--primary,
+  .qbtn:not(.o),
+  .submit-row button
+):active {
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+}
+
+/* 送信ボタン（黒）も同じ */
+html body.acs-editorial.acs-editorial .submit-row button {
+  background-image: none;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18), 0 8px 20px rgba(0, 0, 0, 0.12);
+}
+
+html body.acs-editorial.acs-editorial .submit-row button:hover {
+  background-image: linear-gradient(rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.16));
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2), 0 12px 28px rgba(0, 0, 0, 0.16);
+}
+
+html body.acs-editorial.acs-editorial .submit-row button:active {
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+}
+
 @media (prefers-reduced-motion: reduce) {
   html body.acs-editorial.acs-editorial :is(.button, .btn, .acs-btn, .qbtn, .acs-consultation__booking, .acs-consultation__links a, .qh .qmore a, .qh .qbody a, .qh .qfoot a, .submit-row button) { transition: none; transform: none; }
 }
