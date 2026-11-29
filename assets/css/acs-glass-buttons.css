@@ -1,0 +1,50 @@
+/* ガラス風（グラスモーフィズム）ボタン
+   ホバー時: .glass-button:hover { background-color: rgba(255,255,255,0.2); }
+   各ページの最後に読み込み、既存のボタン指定より優先させる。 */
+
+/* 枠ボタン（背景なし／白）→ ほぼ透明のガラス */
+html body.acs-editorial.acs-editorial :is(
+  .button.secondary,
+  .btn:not(.primary),
+  .acs-btn:not(.acs-btn--primary),
+  .qbtn.o
+) {
+  background-color: rgba(255, 255, 255, 0.1);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  transition: background-color .25s ease, background-image .25s ease, opacity .25s ease;
+}
+
+html body.acs-editorial.acs-editorial :is(
+  .button.secondary,
+  .btn:not(.primary),
+  .acs-btn:not(.acs-btn--primary),
+  .qbtn.o
+):hover {
+  background-color: rgba(255, 255, 255, 0.2);
+  opacity: 1;
+}
+
+/* 塗りボタン（黒）→ ホバーで白を20%重ねる */
+html body.acs-editorial.acs-editorial :is(
+  .button.primary,
+  .btn.primary,
+  .acs-btn--primary,
+  .qbtn:not(.o)
+) {
+  transition: background-image .25s ease, opacity .25s ease;
+}
+
+html body.acs-editorial.acs-editorial :is(
+  .button.primary,
+  .btn.primary,
+  .acs-btn--primary,
+  .qbtn:not(.o)
+):hover {
+  background-image: linear-gradient(rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0.2));
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html body.acs-editorial.acs-editorial :is(.button, .btn, .acs-btn, .qbtn) { transition: none; }
+}
