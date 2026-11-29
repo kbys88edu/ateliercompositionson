@@ -437,13 +437,18 @@
       margin-bottom: 8px;
     }
 
+    /* 動画が奇数枚のとき、最後の1枚が片側だけ空いて残らないよう横幅いっぱいに広げる */
+    #works .video-grid > .video-card:last-child:nth-child(even) {
+      grid-column: 1 / -1;
+    }
+
     .video-card p {
       margin-bottom: 0;
     }
 
     .price-grid {
       display: grid;
-      grid-template-columns: repeat(4, 1fr);
+      grid-template-columns: repeat(2, 1fr);
       gap: 0;
       align-items: stretch;
       border-top: 1px solid var(--ink);
@@ -1105,8 +1110,8 @@
             <p class="muted">
               作曲基礎、音楽理論、コード、形式、短い作品制作に対応します。
             </p>
-            <p class="small">範囲：音楽理論は七の和音まで、和声は属七の和音まで、対位法は2声の第1類まで。受験対策はAdvancedで扱います。</p>
-            <p class="small"><strong>現在定員に達しているため、新規募集を停止しています。2027年春に募集再開予定です。</strong></p>
+            <p class="small">範囲：音楽理論は七の和音、和声は属七、対位法は2声の第1類まで。受験対策はAdvancedで扱います。</p>
+            <p class="small"><strong>現在は募集停止中です。2027年春に再開予定です。</strong></p>
           </div>
           <a class="button secondary" href="/ja/booking.html">再開時の案内を希望する</a>
         </div>
