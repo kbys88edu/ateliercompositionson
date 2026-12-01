@@ -280,6 +280,16 @@ class FrenchDetailPageContractTests(unittest.TestCase):
 
 
 class FrenchBookingAndPrivacyTests(unittest.TestCase):
+    def test_booking_is_form_first_for_free_consultation(self):
+        source = html("fr/booking.html")
+        h1s = [i["text"] for i in load_page("fr/booking.html").headings if i["tag"] == "h1"]
+        self.assertEqual(["Demander un premier échange gratuit"], h1s)
+        self.assertLess(source.index('id="contact-form"'), source.index('id="reservation"'))
+        self.assertIn('name="offer" value="free_consultation"', source)
+        self.assertIn("Le calendrier est souvent complet", source)
+        for fact in ("30 minutes", "Zoom", "une seule fois", "en français"):
+            self.assertIn(fact, source)
+
     def test_booking_has_compact_labeled_form(self):
         page = load_page("fr/booking.html")
         source = html("fr/booking.html")
@@ -289,8 +299,13 @@ class FrenchBookingAndPrivacyTests(unittest.TestCase):
             if element["tag"] == "form" and element["attrs"].get("id") == "contact-form"
         )
         self.assertEqual("https://formspree.io/f/mbdbpqrj", form.get("action"))
-        for name in ("name", "email", "language", "domain", "availability", "message"):
+        for name in ("name", "email", "request_type", "domain", "availability", "message"):
             self.assertRegex(source, rf'<(?:input|select|textarea)[^>]+name="{name}"[^>]+required')
+        self.assertRegex(source, r'<input[^>]+type="hidden"[^>]+name="language"[^>]+value="francais"')
+        domain_select = source.split('name="domain"', 1)[1].split("</select>", 1)[0]
+        self.assertNotIn('value="mini-feedback"', domain_select)
+        for value in ("free-consultation", "individual-session", "mini-feedback"):
+            self.assertIn(f'value="{value}"', source.split('name="request_type"', 1)[1].split("</select>", 1)[0])
         self.assertRegex(source, r'<input[^>]+name="project_url"')
         self.assertNotRegex(source, r'name="(?:daw|equipment|biography|learning_history)"')
         self.assertIn('aria-live="polite"', source)
@@ -312,15 +327,21 @@ class FrenchBookingAndPrivacyTests(unittest.TestCase):
         )
 
     def test_booking_offer_query_maps_to_consistent_analytics_ids(self):
-        booking_source = html("fr/booking.html")
         script_source = html("assets/js/fr-site.js")
-        self.assertIn('name="offer" value="free_contact"', booking_source)
         for query_value, analytics_value in (
-            ("free-contact", "free_contact"),
+            ("free-consultation", "free_consultation"),
+            ("free-contact", "free_consultation"),
             ("mini-feedback", "mini_feedback_29"),
             ("individual-session", "individual_session_70"),
         ):
             self.assertIn(f'"{query_value}": "{analytics_value}"', script_source)
+
+    def test_calendly_bookings_count_as_free_consultation(self):
+        tracking = html("assets/js/fr-tracking.js")
+        calendly_block = tracking.split("calendly.event_scheduled", 1)[1].split("});", 1)[0]
+        self.assertIn('offer: "free_consultation"', calendly_block)
+        self.assertIn('"free_consultation"', tracking)
+        self.assertNotIn('"free_contact"', tracking)
 
     def test_privacy_page_has_required_sections_and_legal_flags(self):
         source = html("fr/confidentialite/index.html")

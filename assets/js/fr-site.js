@@ -127,22 +127,38 @@
     });
   }
 
+  var analyticsOffers = {
+    "free-consultation": "free_consultation",
+    "free-contact": "free_consultation",
+    "mini-feedback": "mini_feedback_29",
+    "individual-session": "individual_session_70",
+  };
+
+  function syncOfferWithRequestType(form) {
+    var requestType = form.querySelector('[name="request_type"]');
+    var offerField = form.querySelector('[name="offer"]');
+    if (!requestType || !offerField) return;
+    offerField.value = analyticsOffers[requestType.value] || "free_consultation";
+  }
+
   function applyOfferFromQuery() {
     var form = document.querySelector("#contact-form");
     if (!form) return;
 
     var offer = new URLSearchParams(window.location.search).get("offer");
-    var analyticsOffers = {
-      "free-contact": "free_contact",
-      "mini-feedback": "mini_feedback_29",
-      "individual-session": "individual_session_70",
-    };
+    var requestType = form.querySelector('[name="request_type"]');
     var domain = form.querySelector('[name="domain"]');
-    var offerField = form.querySelector('[name="offer"]');
 
-    if (offerField && analyticsOffers[offer]) offerField.value = analyticsOffers[offer];
-    if (domain && offer === "mini-feedback") domain.value = "mini-feedback";
+    if (requestType && analyticsOffers[offer]) {
+      requestType.value = offer === "free-contact" ? "free-consultation" : offer;
+    }
     if (domain && offer === "individual-session") domain.value = "composition";
+    syncOfferWithRequestType(form);
+    if (requestType) {
+      requestType.addEventListener("change", function () {
+        syncOfferWithRequestType(form);
+      });
+    }
   }
 
   document.addEventListener("click", function (event) {

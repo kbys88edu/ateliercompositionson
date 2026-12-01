@@ -125,7 +125,7 @@
 
     calendlyEvents.add("submit_booking");
     sendEvent("submit_booking", document.querySelector("[data-calendly-url]"), {
-      offer: "individual_session_70",
+      offer: "free_consultation",
       cta_position: "calendly",
     });
   });
@@ -134,7 +134,7 @@
     sendEvent("submit_booking", event.target, {
       offer: event.detail && event.detail.offer
         ? event.detail.offer
-        : "free_contact",
+        : "free_consultation",
       cta_position: "contact_form",
     });
   });
