@@ -259,6 +259,16 @@ class FrenchDetailPageContractTests(unittest.TestCase):
             self.assertIn('hreflang="fr"', source, page_path)
             self.assertIn('hreflang="ja"', source, page_path)
 
+    def test_detail_pages_lead_to_free_consultation(self):
+        for page_path in ("fr/composition-lesson.html", "fr/harmony-analysis-lesson.html",
+                          "fr/electroacoustic-lesson.html", "fr/mao-lesson.html"):
+            source = html(page_path)
+            self.assertIn("booking.html?offer=free-consultation#contact-form", source, page_path)
+            self.assertIn("calendrier", source, page_path)
+            self.assertNotIn("offer=free-contact", source, page_path)
+            self.assertNotIn("#reservation", source, page_path)
+            self.assertIn("70€", source, page_path)
+
     def test_detail_prices_remain_70_euros_for_60_minutes(self):
         for page_path in FR_DETAILS:
             source = html(page_path)
