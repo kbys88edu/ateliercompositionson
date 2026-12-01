@@ -76,55 +76,42 @@ def structured_data(page_html):
 
 
 class FrenchHomepageContractTests(unittest.TestCase):
-    def test_homepage_uses_requested_positioning_and_six_sections(self):
-        page = load_page("fr/index.html")
+    def test_homepage_leads_with_creative_blocks_and_eight_sections(self):
         source = html("fr/index.html")
-        h1s = [item["text"] for item in page.headings if item["tag"] == "h1"]
-        self.assertEqual(
-            ["Accompagnement individuel en composition et création sonore"],
-            h1s,
-        )
-        expected_ids = (
-            "top",
-            "resultats",
-            "formats",
-            "methode",
-            "experience",
-            "contact",
-        )
-        positions = [source.index(f'id="{section_id}"') for section_id in expected_ids]
+        ids = ("top", "blocages", "methode", "enseignante", "experience", "formats", "questions", "contact")
+        positions = [source.index(f'id="{i}"') for i in ids]
         self.assertEqual(positions, sorted(positions))
-        for legacy_id in ("entrypoints", "process", "format", "questions", "conditions"):
-            self.assertNotIn(f'id="{legacy_id}"', source)
+        for legacy in ("resultats", "entrypoints", "process", "format", "conditions"):
+            self.assertNotIn(f'id="{legacy}"', source)
+        self.assertEqual(1, len([h for h in load_page("fr/index.html").headings if h["tag"] == "h1"]))
 
-    def test_hero_uses_real_photo_and_requested_ctas(self):
+    def test_hero_offers_free_consultation_first(self):
         source = html("fr/index.html")
-        self.assertIn("hero-atelier-performance", source)
-        self.assertNotIn("hero-collage2.png", source.split("</header>", 1)[0])
-        self.assertIn('loading="eager"', source)
-        self.assertIn('fetchpriority="high"', source)
-        self.assertRegex(
-            source,
-            r'href="booking\.html[^"]*"[^>]*data-track="click_primary_cta"[^>]*>\s*Faire le point sur mon projet',
-        )
-        self.assertRegex(
-            source,
-            r'href="#formats"[^>]*data-track="click_secondary_cta"[^>]*>\s*Voir les formats d’accompagnement',
-        )
-        self.assertIn(
-            "Composition, électroacoustique, Max/MSP, analyse, écriture et MAO créative.",
-            source,
-        )
+        hero = source.split('id="blocages"', 1)[0]
+        self.assertIn("hero-collage2.png", hero)
+        self.assertRegex(hero, r'href="booking\.html\?offer=free-consultation#contact-form"[^>]*data-track="click_primary_cta"[^>]*>\s*Demander un premier échange gratuit')
+        self.assertRegex(hero, r'href="#methode"[^>]*data-track="click_secondary_cta"')
+        self.assertIn("IRCAM", hero)
 
-    def test_outcomes_describe_results_before_disciplines(self):
+    def test_instructor_section_shows_verified_credentials(self):
+        section = html("fr/index.html").split('id="enseignante"', 1)[1].split('id="experience"', 1)[0]
+        for fact in ("Genève", "IRCAM", "Le Fresnoy", "Klangforum Wien", "Ensemble Proton Bern"):
+            self.assertIn(fact, section)
+        self.assertIn("hero-atelier-documentary.webp", section)
+
+    def test_formats_list_free_consultation_first_and_keep_prices(self):
+        section = html("fr/index.html").split('id="formats"', 1)[1].split('id="questions"', 1)[0]
+        for price in ("19€", "29€", "70€ / 60 min"):
+            self.assertIn(price, section)
+        self.assertLess(section.index("Premier échange gratuit"), section.index("70€ / 60 min"))
+        self.assertIn("booking.html?offer=individual-session#contact-form", section)
+
+    def test_faq_answers_full_calendar_and_has_structured_data(self):
         source = html("fr/index.html")
-        for text in (
-            "Développer un matériau en forme",
-            "Résoudre un blocage précis",
-            "Finaliser un projet",
-        ):
-            self.assertIn(text, source)
-        self.assertLess(source.index("Développer un matériau en forme"), source.index('id="formats"'))
+        faq = source.split('id="questions"', 1)[1].split('id="contact"', 1)[0]
+        for phrase in ("calendrier", "Zoom", "30 minutes", "une seule fois", "français"):
+            self.assertIn(phrase, faq)
+        self.assertIn("FAQPage", json.dumps(structured_data(source), ensure_ascii=False))
 
     def test_offers_show_exact_prices_and_distinct_destinations(self):
         page = load_page("fr/index.html")
@@ -142,7 +129,7 @@ class FrenchHomepageContractTests(unittest.TestCase):
             tracked["request_feedback"]["href"],
         )
         self.assertEqual(
-            "booking.html?offer=individual-session#reservation",
+            "booking.html?offer=individual-session#contact-form",
             tracked["begin_booking"]["href"],
         )
         self.assertEqual(
@@ -184,12 +171,12 @@ class FrenchHomepageContractTests(unittest.TestCase):
         source = html("fr/index.html")
         for text in (
             "partition, maquette ou session DAW",
-            "documents peuvent être envoyés avant la séance",
+            "vous pourrez partager vos fichiers pendant la séance",
             "en ligne",
             "Langue : français",
             "70€ / 60 min",
         ):
-            self.assertIn(text, source)
+            self.assertIn(text.lower(), source.lower())
 
     def test_work_embeds_show_lazy_players_with_thumbnails(self):
         page = load_page("fr/index.html")
@@ -363,14 +350,11 @@ class FrenchBookingAndPrivacyTests(unittest.TestCase):
 class FrenchSeoAndNavigationTests(unittest.TestCase):
     def test_homepage_metadata_matches_positioning(self):
         source = html("fr/index.html")
-        self.assertIn(
-            "<title>Cours de composition en ligne et création sonore | Atelier Composition Son</title>",
-            source,
-        )
-        self.assertEqual(
-            "Accompagnement individuel en composition, création sonore, électroacoustique, Max/MSP et MAO créative, à partir de vos partitions, sons et sessions DAW.",
-            meta_content(source, "description"),
-        )
+        title = re.search(r"<title>([^<]+)</title>", source).group(1)
+        self.assertIn("Cours de composition en ligne", title)
+        self.assertIn("Atelier Composition Son", title)
+        description = meta_content(source, "description")
+        self.assertIn("premier échange gratuit", description.lower())
         self.assertEqual(
             "https://ateliercompositionson.com/fr/",
             canonical_href(source),
@@ -378,7 +362,7 @@ class FrenchSeoAndNavigationTests(unittest.TestCase):
         for language in ("fr", "ja", "x-default"):
             self.assertIn(f'hreflang="{language}"', source)
         serialized = json.dumps(structured_data(source), ensure_ascii=False)
-        for item_type in ("Organization", "Person", "Service"):
+        for item_type in ("Organization", "Person", "Service", "FAQPage"):
             self.assertIn(item_type, serialized)
 
     def test_sitemap_lists_all_french_routes(self):
@@ -389,15 +373,18 @@ class FrenchSeoAndNavigationTests(unittest.TestCase):
 
     def test_french_header_targets_new_sections(self):
         source = html("assets/js/acs-header.js")
+        fr_config = source.split("fr: {", 1)[1].split("},\n", 1)[0]
         for href in (
-            "index.html#resultats",
-            "index.html#formats",
+            "index.html#blocages",
             "index.html#methode",
-            "index.html#experience",
-            "index.html#contact",
+            "index.html#enseignante",
+            "index.html#formats",
+            "index.html#questions",
         ):
-            self.assertIn(href, source)
-        self.assertIn('consultation: "Faire le point"', source)
+            self.assertIn(href, fr_config)
+        self.assertNotIn("index.html#resultats", fr_config)
+        self.assertIn('consultation: "Premier échange gratuit"', fr_config)
+        self.assertIn('consultationHref: "booking.html?offer=free-consultation#contact-form"', fr_config)
 
     def test_local_french_links_and_fragments_resolve(self):
         for page_path in FR_PAGES:

@@ -169,19 +169,19 @@ console.log(JSON.stringify({ attributes: mount.attributes, html: mount.innerHTML
             self.assertIn(label, rendered["ja"]["html"])
             self.assertIn('href="{}"'.format(href), rendered["ja"]["html"])
         for label, href in (
-            ("Résultats", "index.html#resultats"),
-            ("Formats", "index.html#formats"),
+            ("Blocages", "index.html#blocages"),
             ("Méthode", "index.html#methode"),
-            ("Expérience", "index.html#experience"),
-            ("Contact", "index.html#contact"),
-            ("Faire le point", "booking.html?offer=free-contact#contact-form"),
+            ("Enseignante", "index.html#enseignante"),
+            ("Formats", "index.html#formats"),
+            ("Questions", "index.html#questions"),
+            ("Premier échange gratuit", "booking.html?offer=free-consultation#contact-form"),
         ):
             self.assertIn(label, rendered["fr"]["html"])
             self.assertIn('href="{}"'.format(href), rendered["fr"]["html"])
         self.assertIn('data-track="click_free_consultation"', rendered["ja"]["html"])
         self.assertIn('data-track="click_primary_cta"', rendered["fr"]["html"])
         self.assertNotIn('data-offer="free_contact"', rendered["ja"]["html"])
-        self.assertIn('data-offer="free_contact"', rendered["fr"]["html"])
+        self.assertIn('data-offer="free_consultation"', rendered["fr"]["html"])
 
     def test_task_3_opening_markup_uses_composed_styles(self):
         css = repo_path("assets/css/public-site-final.css").read_text(encoding="utf-8")

@@ -111,7 +111,7 @@
           detail: {
             offer: form.querySelector('[name="offer"]')
               ? form.querySelector('[name="offer"]').value
-              : "free_contact",
+              : "free_consultation",
           },
         }));
         form.reset();

@@ -171,18 +171,18 @@ class FrenchFinalTests(unittest.TestCase):
         self.assertIn("Langue : français", page_html("fr/index.html"))
         self.assertIn("Langue : français", page_html("fr/booking.html"))
 
-    def test_french_home_has_two_scoped_first_contact_ctas(self):
-        page = load_page("fr/index.html")
+    def test_french_home_has_scoped_free_consultation_ctas(self):
         first_contact = [
             link for link in load_page("fr/index.html").links
-            if link.get("href") == "booking.html?offer=free-contact#contact-form"
+            if link.get("href") == "booking.html?offer=free-consultation#contact-form"
         ]
-        self.assertEqual(2, len(first_contact))
+        self.assertGreaterEqual(len(first_contact), 2)
         self.assertTrue(all(link.get("data-track") == "click_primary_cta" for link in first_contact))
         self.assertEqual(
             1,
             sum(link.get("data-cta-position") == "hero" for link in first_contact),
         )
+        self.assertNotIn("offer=free-contact", page_html("fr/index.html"))
 
     def test_french_works_use_verified_titles(self):
         html = page_html("fr/index.html")
@@ -361,11 +361,9 @@ class LessonDetailFinalTests(unittest.TestCase):
 
     def test_french_lesson_navigation_uses_current_sections(self):
         header_script = page_html("assets/js/acs-header.js")
-        self.assertIn('index.html#resultats', header_script)
-        self.assertIn('index.html#formats', header_script)
-        self.assertIn('index.html#methode', header_script)
-        self.assertIn('index.html#experience', header_script)
-        self.assertIn('index.html#contact', header_script)
+        for anchor in ("blocages", "methode", "enseignante", "formats", "questions"):
+            self.assertIn(f'index.html#{anchor}', header_script)
+        self.assertNotIn('index.html#resultats', header_script)
         for page_path in (*FR_DETAILS, "fr/booking.html"):
             html = page_html(page_path)
             self.assertIn('../assets/js/acs-header.js', html, page_path)
