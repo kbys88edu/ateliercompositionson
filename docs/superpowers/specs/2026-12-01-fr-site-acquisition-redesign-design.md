@@ -1,6 +1,7 @@
 # フランス語版サイト 集客のための作り替え — 設計書
 
 - 日付: 2026-12-01
+- 状態: 承認済み（2026-12-01）
 - 対象: `fr/` 以下の全ページ、`assets/css/fr-site.css`、`assets/js/fr-site.js`、`assets/js/fr-tracking.js`、`tests/test_fr_restructure.py`
 - 前回の作り替え: `docs/reports/2026-08-17-acs-fr-site-restructure.md`
 
@@ -109,13 +110,12 @@
 - フランス語の最終文言（上の例は方向を示すもの）。vouvoiement、簡潔で落ち着いた書き言葉。
 - `blocages` の項目数（5〜7）と文言、FAQ の問いの最終選定（6-1 の必須項目は含める）。
 - 各セクションのレイアウトの細部（既存部品の組み合わせ方、余白）。
-- 導入部の写真をそのまま使うか、サイト内の別の実写にするか（AI 生成・ストックは不可）。
 - メタタイトル・ディスクリプションの文言（悩みに答える方向で、主要語「cours de composition en ligne」を含める）。
 
 ## 8. ビルダー確認を受けて決めたこと（作成者の判断。確認対象）
 - **共通ヘッダー：** `assets/js/acs-header.js` のフランス語設定だけを直す（メニューの `#resultats` を新しいセクションへ、「Faire le point」のリンク先を無料相談へ）。日本語の設定は変えない。
 - **他のテスト：** `tests/test_design_system.py`、`tests/test_public_site_final.py` のうち、旧フランス語構成を前提にしたテストも新構成に合わせて書き直す。既存の失敗29件を増やさない。
-- **導入部の写真：** `images/hero-collage2.png`（コラージュ。AI生成の可能性あり）をやめ、実写の `images/hero-atelier-performance.webp`（avif・mobile版あり）に替える。
+- **導入部の写真：** 変えない。今の `images/hero-collage2.png` をそのまま使う（作成者の指示）。この画像に関する既存の失敗テストは、失敗のままでよい（増やさない）。
 - **講師の写真：** `images/profile.png` の webp 版を作って使う（画像形式のテストを満たすため）。
 - **70€のレッスン：** 無料相談を経ずに申し込めるようにする。トップの70€カードはフォーム（`offer=individual-session`）へ。フォームの「Domaine principal」の隣に申し込み種別（無料相談／個人レッスン 70€／文章講評 29€）を選ぶ項目を置き、隠し項目 `offer` と計測の `offer` に反映する。
 
