@@ -340,6 +340,20 @@ class FrenchBookingAndPrivacyTests(unittest.TestCase):
         self.assertIn('"free_consultation"', tracking)
         self.assertNotIn('"free_contact"', tracking)
 
+    def test_form_reset_resyncs_offer_with_request_type(self):
+        script = html("assets/js/fr-site.js")
+        after_reset = script.split("form.reset();", 1)[1].lstrip()
+        self.assertTrue(after_reset.startswith("syncOfferWithRequestType(form);"), after_reset[:80])
+
+    def test_booking_share_preview_advertises_free_consultation(self):
+        source = html("fr/booking.html")
+        og_title = re.search(r'<meta property="og:title" content="([^"]+)"', source).group(1)
+        og_description = re.search(r'<meta property="og:description" content="([^"]+)"', source).group(1)
+        self.assertIn("Premier échange gratuit", og_title)
+        self.assertIn("30 minutes", og_description)
+        serialized = json.dumps(structured_data(source), ensure_ascii=False)
+        self.assertIn("Premier échange gratuit", serialized)
+
     def test_privacy_page_has_required_sections_and_legal_flags(self):
         source = html("fr/confidentialite/index.html")
         for text in (

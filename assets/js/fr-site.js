@@ -115,6 +115,7 @@
           },
         }));
         form.reset();
+        syncOfferWithRequestType(form);
       }).catch(function () {
         showStatus(
           errorElement,
