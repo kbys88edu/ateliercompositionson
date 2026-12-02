@@ -68,17 +68,23 @@ def parse_args(argv=None):
     p.add_argument("--edge-jitter", type=float, default=0.06, help="ragged sweep edge (fraction of width)")
     p.add_argument("--wind", default="0.16,0.2,-0.22", help="drift x,y,z (units/s) of released particles")
     p.add_argument("--gust", type=float, default=0.5)
-    p.add_argument("--noise", type=float, default=0.35, help="flutter amplitude (TD Noise Amplitude, scaled)")
+    p.add_argument("--noise", type=float, default=0.12, help="3D noise displacement of released particles (units)")
+    p.add_argument("--noise-freq", type=float, default=3.0, help="noise frequency (1/Period)")
+    p.add_argument("--noise-speed", type=float, default=3.0, help="how fast the noise moves (time = 4th dim)")
+    p.add_argument("--idle-noise", type=float, default=0.004, help="tiny noise on the unreleased letters (0 = rock solid)")
+    p.add_argument("--depth", type=float, default=0.06, help="text thickness in z (extrusion, gives parallax)")
+    p.add_argument("--dof", type=float, default=4)
+    p.add_argument("--fog", type=float, default=0.8)
     p.add_argument("--period", type=float, default=2.0, help="noise period")
     p.add_argument("--life", type=float, default=3.5, help="seconds until a released particle has faded")
     p.add_argument("--look", default="soft", choices=["soft", "crisp"], help="soft sprites+bloom or crisp boxes")
     p.add_argument("--streak", type=int, default=3)
-    p.add_argument("--exposure", type=float, default=2.2)
+    p.add_argument("--exposure", type=float, default=1.2)
     p.add_argument("--color", default="1,1,1")
     p.add_argument("--bg", default="0,0,0")
-    p.add_argument("--yaw", type=float, default=0)
-    p.add_argument("--pitch", type=float, default=0)
-    p.add_argument("--orbit", type=float, default=10)
+    p.add_argument("--yaw", type=float, default=-22)
+    p.add_argument("--pitch", type=float, default=8)
+    p.add_argument("--orbit", type=float, default=30)
     p.add_argument("--fov", type=float, default=35)
     p.add_argument("--zoom", type=float, default=1.15)
     p.add_argument("--ssaa", type=int, default=2)
@@ -143,6 +149,7 @@ def main(argv=None):
         lum = text_image(a.text, a.font, 900, int(900 * H / W))
     P0, bright = to_points(lum, a.points, a.threshold, rng)
     n = len(P0)
+    P0[:, 2] = (rng.random(n).astype(np.float32) - 0.5) * a.depth          # extrude: letters have thickness
 
     # Group POP: when does the sweep line pass each point (+ ragged edge)
     axis = {"left-to-right": (0, 1), "right-to-left": (0, -1), "top-to-bottom": (1, -1), "bottom-to-top": (1, 1)}[a.direction]
@@ -151,7 +158,7 @@ def main(argv=None):
     frac = (coord - lo) / max(hi - lo, 1e-6) + rng.normal(0, a.edge_jitter, n)
     t_release = a.sweep_start + np.clip(frac, 0, 1.2) * a.sweep_time
     wind = np.array([float(x) for x in a.wind.split(",")], np.float32)
-    field = vslib.CurlField("sines", scale=1.0 / a.period * 2.5, octaves=2, seed=a.seed, evolve=0.4)
+    field = vslib.CurlField("sines", scale=1.0 / a.period * 2.5, octaves=2, seed=a.seed, evolve=1.2)
     personal = rng.uniform(0.6, 1.4, (n, 1)).astype(np.float32)   # each particle catches the wind differently
     base_col = np.array([float(x) for x in a.color.split(",")], np.float32)
     bg = [float(x) for x in a.bg.split(",")]
@@ -165,7 +172,14 @@ def main(argv=None):
         P = P0 + drift
         rel = age[:, 0] > 0
         if rel.any():                                                         # Noise POP on group1 only
-            P[rel] += field.velocity(P[rel], t) * a.noise * np.minimum(age[rel], 1.5) * 0.3
+            v = field.velocity(P[rel], t)
+            v /= np.sqrt((v ** 2).sum(1).mean()) + 1e-6
+            grow = np.minimum(age[rel], 1.5) / 1.5
+            P[rel] += v * a.noise * 1.5 * grow                                # big swirl
+            # Noise POP sampled at each particle's own rest position (+time) -> it flutters, not just drifts
+            P[rel] += vslib.fine_noise(P0[rel], t, a.noise_freq, a.noise_speed, seed=a.seed) * a.noise * grow
+        if a.idle_noise > 0 and (~rel).any():
+            P[~rel] += vslib.fine_noise(P0[~rel], t, a.noise_freq * 3, a.noise_speed * 2, seed=a.seed + 1) * a.idle_noise
         fade = np.clip(1 - age[:, 0] / a.life, 0, 1) ** 1.5
         return P, fade
 
@@ -178,7 +192,7 @@ def main(argv=None):
     t0 = time.time()
     for i in range(total):
         t = i / a.fps if want_video else t_still
-        k = i / max(total - 1, 1)
+        k = i / max(total - 1, 1) if want_video else 0.5
         cam = vslib.Camera(W * S, H * S, a.fov, dist, a.yaw + (k - 0.5) * a.orbit, a.pitch)
         if a.look == "crisp":
             P, fade = positions(t)
@@ -190,16 +204,19 @@ def main(argv=None):
             img = vslib.downsample(img, S)
             img = vslib.glow(img, max(2, W // 300), 0.15)
         else:
-            acc = None
+            acc, hits = None, None
             ns = max(1, a.streak)
+            focus = dist                                                      # keep the text plane sharp
             for j in range(ns):                                               # motion streaks
                 tj = t - j / max(1, ns) * 0.6 / a.fps
                 P, fade = positions(tj)
-                col = np.concatenate([base_col * (bright * fade)[:, None], np.ones((n, 1), np.float32)], 1)
-                xy, depth = cam.project(P)
-                im = vslib.splat_points(xy, depth, col, W * S, H * S, mode="additive", point_size=1, gain=1.0)
+                col = base_col * (bright * fade)[:, None]
+                if hits is None:
+                    hits = vslib.mean_hits(cam.project(P0)[0], W * S, H * S)  # exposure from the intact text
+                im = vslib.render_particles_3d(P, col, cam, W, H, S, focus=focus, dof=a.dof, fog=a.fog,
+                                               layers=5, hits=hits)
                 acc = im if acc is None else acc + im
-            img = vslib.downsample(acc / ns, S)
+            img = acc / ns
             img = vslib.soft_bloom(img, radii=(max(1, W // 540), max(3, W // 180), max(8, W // 60)),
                                    weights=(0.5, 0.3, 0.2), core=0.8)
             img = vslib.tonemap(img, a.exposure) + np.array(bg, np.float32)

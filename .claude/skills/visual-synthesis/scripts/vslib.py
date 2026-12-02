@@ -166,7 +166,7 @@ class Camera:
 
 
 def splat_points(xy, depth, rgba, width, height, *, mode="additive", point_size=1,
-                 gain=1.0, background=(0, 0, 0), return_depth=False):
+                 gain=1.0, background=(0, 0, 0), return_depth=False, normalize=True):
     """Rasterize points. mode='additive' (glowy, order-free) or 'opaque' (nearest point wins).
 
     Additive mode is density-normalized: gain=1 means "a pixel hit by the average number of
@@ -195,7 +195,7 @@ def splat_points(xy, depth, rgba, width, height, *, mode="additive", point_size=
                 acc[c::3] += np.bincount(lin, weights=col[ok, c], minlength=width * height)[: width * height]
         cnt = np.bincount((np.clip(iy0, 0, height - 1) * width + np.clip(ix0, 0, width - 1)),
                           minlength=width * height)
-        mean_hits = cnt[cnt > 0].mean() if (cnt > 0).any() else 1.0
+        mean_hits = (cnt[cnt > 0].mean() if (cnt > 0).any() else 1.0) if normalize else 1.0
         img += acc.reshape(height, width, 3) * (gain / mean_hits)
     else:
         order = np.argsort(depth, kind="stable")             # nearest first
@@ -534,3 +534,77 @@ def soft_bloom(img: np.ndarray, radii=(2, 6, 18), weights=(0.6, 0.35, 0.25), cor
 def tonemap(img: np.ndarray, exposure=1.0) -> np.ndarray:
     """Filmic-ish 1 - exp(-x): highlights roll off softly instead of clipping hard."""
     return 1.0 - np.exp(-np.clip(img, 0, None) * exposure)
+
+
+# ---------------------------------------------------------------- 3D depth cues for additive particles
+def mean_hits(xy, width, height):
+    ix = np.clip(np.floor(xy[:, 0]).astype(np.int64), 0, width - 1)
+    iy = np.clip(np.floor(xy[:, 1]).astype(np.int64), 0, height - 1)
+    cnt = np.bincount(iy * width + ix, minlength=width * height)
+    return float(cnt[cnt > 0].mean()) if (cnt > 0).any() else 1.0
+
+
+def render_particles_3d(P, col, cam, width, height, ssaa=2, *, focus=None, dof=6.0, layers=6,
+                        fog=0.6, size_by_depth=True, gain=1.0, hits=None):
+    """Additive particles with real depth cues, the things that make a point cloud read as 3D:
+
+    - perspective size: near sprites bigger (and dimmer per pixel so energy is conserved)
+    - fog / atmospheric falloff: far particles darker (exp(-fog * (depth - near)))
+    - depth of field: particles are split into depth slices, each slice blurred by its
+      circle of confusion |depth - focus| (near and far go soft, the focus plane stays crisp)
+    Returns the image at output resolution (already downsampled by ssaa).
+    ~ Render TOP + Depth TOP -> Luma Blur TOP / Bokeh, with Fog in the Render.
+    """
+    S = max(1, ssaa)
+    W, H = width * S, height * S
+    xy, depth = cam.project(P)
+    vis = (depth > 0.05) & (xy[:, 0] >= -8) & (xy[:, 0] < W + 8) & (xy[:, 1] >= -8) & (xy[:, 1] < H + 8)
+    xy, depth, col = xy[vis], depth[vis], col[vis]
+    if len(depth) == 0:
+        return np.zeros((height, width, 3), np.float32)
+    if focus is None:
+        focus = float(np.median(depth))
+    dnear = float(np.percentile(depth, 2))
+    att = np.exp(-fog * np.clip(depth - dnear, 0, None) / max(focus, 1e-3) * 2.0)
+    c = col[:, :3] * att[:, None]
+    if size_by_depth:
+        psz = np.clip(np.round(focus / depth * S * 1.0), 1, 3 * S).astype(np.int64)
+        c = c / (psz[:, None].astype(np.float32) / S) ** 2
+    else:
+        psz = np.full(len(depth), S, np.int64)
+    rgba = np.concatenate([c, np.ones((len(c), 1), np.float32)], 1)
+    norm = gain / (hits if hits is not None else mean_hits(xy, W, H))
+    out = np.zeros((height, width, 3), np.float32)
+    if dof <= 0 or layers <= 1:
+        img = splat_points(xy, depth, rgba, W, H, mode="additive", point_size=psz, gain=norm, normalize=False)
+        return downsample(img, S)
+    edges = np.quantile(depth, np.linspace(0, 1, layers + 1))
+    for k in range(layers):
+        m = (depth >= edges[k]) & ((depth < edges[k + 1]) if k < layers - 1 else (depth <= edges[k + 1]))
+        if not m.any():
+            continue
+        img = splat_points(xy[m], depth[m], rgba[m], W, H, mode="additive", point_size=psz[m],
+                           gain=norm, normalize=False)
+        img = downsample(img, S)
+        dmid = float(np.median(depth[m]))
+        r = int(round(dof * min(1.0, abs(dmid - focus) / max(focus, 1e-3) * 2.5)))
+        if r >= 1:
+            img = box_blur(box_blur(img, r), max(1, r // 2))
+        out += img
+    return out
+
+
+def fine_noise(P, t, freq=4.0, speed=1.0, seed=11):
+    """Animated 3D displacement noise (~ Noise POP 'Simplex 4D' with time as 4th dim), unit RMS per axis.
+
+    Three decorrelated sums of sines in (x, y, z, t) -> smooth in space, keeps moving in time.
+    """
+    rng = np.random.default_rng(seed)
+    out = np.zeros_like(P)
+    for c in range(3):
+        k = rng.normal(size=(6, 3)).astype(np.float32)
+        k = k / np.linalg.norm(k, axis=1, keepdims=True) * freq * rng.uniform(0.7, 1.5, (6, 1)).astype(np.float32)
+        w = rng.uniform(0.6, 1.6, 6).astype(np.float32) * speed * 6.283 * 0.25
+        ph = rng.uniform(0, 6.283, 6).astype(np.float32)
+        out[:, c] = (np.sin(P @ k.T + ph + w * t)).sum(1) / np.sqrt(3.0)
+    return out

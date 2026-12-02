@@ -17,6 +17,10 @@ Script: `scripts/text_sweep.py`
 ## Soft + wind
 Released particles accelerate as they catch the wind (each with its own drag), flutter in curl noise that grows with age, fade out over `--life` seconds, and leave short motion streaks; the soft look adds stacked bloom + filmic roll-off.
 
+## 3D feel + visible noise (important)
+- Letters get thickness (`--depth 0.06`) and the camera looks from an angle and orbits (`--yaw -22 --pitch 8 --orbit 30`), so the text has parallax; depth of field keeps the text plane sharp and blurs near/far smoke (`--dof`, `--fog`).
+- Noise on released particles is sampled at each particle's rest position + time (`--noise 0.12 --noise-freq 3 --noise-speed 3`), so every particle visibly jitters while it drifts; `--idle-noise` gives the intact letters a faint shimmer.
+
 ## Tuning
 - Blow sideways: `--wind 0.4,0.05,-0.1`; rise like smoke (default): `--wind 0.16,0.2,-0.22`.
 - Slower, more readable sweep: `--sweep-time 6`; cleaner edge: `--edge-jitter 0.01`.

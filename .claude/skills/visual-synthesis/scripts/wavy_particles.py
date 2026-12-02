@@ -57,7 +57,14 @@ def parse_args(argv=None):
     p.add_argument("--wave-speed", type=float, default=0.6, help="how fast waves run along the sheet")
     p.add_argument("--fold", type=float, default=0.3, help="fold/curl-over strength (silk overlaps)")
     p.add_argument("--gust", type=float, default=0.5, help="0..1 how much amplitude/speed breathe over time")
-    p.add_argument("--flutter", type=float, default=0.025, help="fine curl-noise flutter")
+    p.add_argument("--flutter", type=float, default=0.06, help="large-scale curl-noise sway (units)")
+    p.add_argument("--noise-amp", type=float, default=0.11, help="fine animated 3D noise displacement (units, ~Noise POP Amplitude)")
+    p.add_argument("--noise-freq", type=float, default=2.2, help="fine noise frequency (1/Period)")
+    p.add_argument("--noise-speed", type=float, default=2.4, help="how fast the fine noise moves (time = 4th dim)")
+    p.add_argument("--dof", type=float, default=7, help="depth-of-field blur radius px at near/far (0 = off)")
+    p.add_argument("--fog", type=float, default=0.9, help="far particles fade (depth cue)")
+    p.add_argument("--orbit", type=float, default=24, help="camera yaw sweep over the clip (parallax)")
+    p.add_argument("--dolly", type=float, default=0.12, help="camera pushes in by this fraction over the clip")
     p.add_argument("--spread", type=float, default=0.02, help="sheet thickness (softness of the ribbon)")
     p.add_argument("--streak", type=int, default=4, help="motion-streak samples per particle (1 = dots)")
     p.add_argument("--streak-len", type=float, default=0.5, help="streak length in frames")
@@ -65,7 +72,7 @@ def parse_args(argv=None):
     p.add_argument("--exposure", type=float, default=4.0)
     p.add_argument("--bloom", type=float, default=1.0, help="soft bloom amount")
     p.add_argument("--yaw", type=float, default=-8)
-    p.add_argument("--pitch", type=float, default=22)
+    p.add_argument("--pitch", type=float, default=30)
     p.add_argument("--fov", type=float, default=42)
     p.add_argument("--zoom", type=float, default=1.6)
     p.add_argument("--ssaa", type=int, default=2)
@@ -103,8 +110,15 @@ class Sheets:
         y = self.y_off - 0.3 + amp * np.sin(ph) + amp * 0.35 * np.sin(ph * 2.3 + x * 1.7)
         z = z + a.fold * life * g * np.cos(ph)                            # folds -> overlapping silk
         P = np.stack([x, y, z], 1).astype(np.float32)
-        if a.flutter > 0:
-            P += self.field.velocity(P * 0.8, t) * a.flutter * life[:, None] * g
+        if a.flutter > 0:                                                 # big slow sway
+            v = self.field.velocity(P * 0.8, t)
+            P += v / (np.sqrt((v ** 2).sum(1).mean()) + 1e-6) * a.flutter * (0.3 + life)[:, None] * g
+        if a.noise_amp > 0:                                               # Noise POP (Simplex 4D, time = 4th dim)
+            # sampled in each particle's OWN coordinates (emit x, distance travelled, sheet) so the noise
+            # rides along with the ribbon and visibly flutters it, instead of being a static bump field
+            M = np.stack([self.x0, life * a.travel, self.sheet.astype(np.float32) * 1.7], 1)
+            nz = vslib.fine_noise(M, t, a.noise_freq, a.noise_speed * g, seed=a.seed)
+            P += nz * np.array([0.5, 1.0, 0.7], np.float32) * a.noise_amp * (0.3 + life)[:, None]
         P += self.jit * a.spread * (0.4 + life)[:, None]
         return P, life
 
@@ -125,22 +139,22 @@ def main(argv=None):
     t0 = time.time()
     for i in range(total):
         t = i / a.fps + 3.0                                               # start mid-flow, not empty
-        cam = vslib.Camera(W * S, H * S, a.fov, dist, a.yaw + 3 * np.sin(t * 0.2), a.pitch)
-        acc = None
+        kk = i / max(total - 1, 1)
+        cam = vslib.Camera(W * S, H * S, a.fov, dist * (1 - a.dolly * kk),
+                           a.yaw + (kk - 0.5) * a.orbit + 3 * np.sin(t * 0.2), a.pitch + 4 * np.sin(t * 0.13))
+        acc, hits = None, None
         for k in range(max(1, a.streak)):                                 # motion streaks (sub-frame samples)
             ts = t - k / max(1, a.streak - 1 if a.streak > 1 else 1) * a.streak_len / a.fps
             P, life = sheets.positions(ts)
             fade = np.sin(np.pi * life) ** 1.5                            # soft birth & death
             col = vslib.ramp(life, ramp) * fade[:, None]
-            xy, depth = cam.project(P)
-            near = np.clip(dist / depth, 0.5, 2.5)
-            psz = np.clip(np.round(near * S * 0.9), 1, 4).astype(np.int64)  # nearer = bigger, softer sprite
-            rgba = np.concatenate([col / (psz[:, None] ** 2), np.ones((len(col), 1), np.float32)], 1)
-            img = vslib.splat_points(xy, depth, rgba, W * S, H * S, mode="additive", point_size=psz, gain=1.0)
+            if hits is None:
+                hits = vslib.mean_hits(cam.project(P)[0], W * S, H * S)
+            img = vslib.render_particles_3d(P, col, cam, W, H, S, dof=a.dof, fog=a.fog, hits=hits)
             acc = img if acc is None else acc + img
-        img = vslib.downsample(acc / max(1, a.streak), S)
+        img = acc / max(1, a.streak)
         img = vslib.soft_bloom(img, radii=(max(1, W // 540), max(3, W // 180), max(8, W // 60)),
-                               weights=(0.7 * a.bloom, 0.45 * a.bloom, 0.3 * a.bloom))
+                               weights=(0.4 * a.bloom, 0.25 * a.bloom, 0.18 * a.bloom), core=0.85)
         frame = vslib.to_uint8(vslib.tonemap(img, a.exposure))
         if writer:
             writer.write(frame)

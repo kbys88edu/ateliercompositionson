@@ -75,6 +75,8 @@ When the user sends another tutorial, add it as a new method the same way:
 | Additive points blow out to white or go dark when grid size changes | Use the density-normalised `gain` (≈1–1.5), not a raw multiplier |
 | Particles clump into dots / tear open holes | Using a gradient or raw noise as velocity; velocity must be `curl(ψ)` (div = 0) |
 | Glossy surface shows dot/moire pattern | Surfels too sparse: raise `--quality` (2 is clean) |
+| Particles look flat / 2D | Add depth cues: `vslib.render_particles_3d` (perspective size, fog, depth-of-field slices) + camera orbit/dolly; give flat sources (text, images) z thickness |
+| Noise "doesn't shake" | Noise sampled at the particle's current world position is a static field the particles slide through. Sample it in the particle's own coordinates (rest position / emit id) + time, and check the offset is ≥ 10 px on screen |
 | Particles look hard, dotted, "digital" | Add softness: life fade, motion streaks, stacked bloom + tonemap (`wavy_particles.py` defaults, or `--soft 1` on 02); wind feel = constant drift + gusts (`--wind`, `--gust`) |
 | Datamosh does nothing | Source has no motion (still shots) or the I-frame reset is too frequent; use moving footage, `--iframe-every 0` |
 | `Permission denied` running a script | Call through `python3`, not the bare path |
