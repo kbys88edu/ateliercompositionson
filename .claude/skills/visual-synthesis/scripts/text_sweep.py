@@ -74,6 +74,7 @@ def parse_args(argv=None):
     p.add_argument("--idle-noise", type=float, default=0.004, help="tiny noise on the unreleased letters (0 = rock solid)")
     p.add_argument("--depth", type=float, default=0.06, help="text thickness in z (extrusion, gives parallax)")
     p.add_argument("--dof", type=float, default=4)
+    p.add_argument("--smoke-gain", type=float, default=0.35, help="brightness of released particles vs the letters")
     p.add_argument("--fog", type=float, default=0.8)
     p.add_argument("--period", type=float, default=2.0, help="noise period")
     p.add_argument("--life", type=float, default=3.5, help="seconds until a released particle has faded")
@@ -181,6 +182,7 @@ def main(argv=None):
         if a.idle_noise > 0 and (~rel).any():
             P[~rel] += vslib.fine_noise(P0[~rel], t, a.noise_freq * 3, a.noise_speed * 2, seed=a.seed + 1) * a.idle_noise
         fade = np.clip(1 - age[:, 0] / a.life, 0, 1) ** 1.5
+        fade = np.where(rel, fade * (a.smoke_gain + (1 - a.smoke_gain) * np.exp(-age[:, 0] * 4)), fade)
         return P, fade
 
     want_video = out.suffix.lower() in vslib.VIDEO_EXT

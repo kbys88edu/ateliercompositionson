@@ -34,6 +34,8 @@ To check for TD on an attached machine, run the check there (`_host`), never in 
 | Soft glowing silk / aurora ribbons blowing in wind | 07 Wavy particles | `wavy_particles.py` | Particle POP → Math Mix (PartLifeNormalized) |
 | Text / logo dissolving into particles behind a sweep line | 08 Particle sweep | `text_sweep.py` | Text TOP → TOP to POP → Delete → Particle → Group P(0)<slider → Noise |
 
+Watch `samples/NN-*.mp4` (poster: `.jpg`) to see what each method's defaults look like before choosing; `samples/README.md` lists the command for each. Regenerate all with `bash scripts/make_samples.sh`.
+
 Read `methods/NN-*.md` for the method you use: it has the TD network with the tutorial's parameter values, the code flag for each, and tuning notes. Methods chain: 01's colours seed 02's particles; any output can go through 05.
 
 ## Step 3 — run (code route)
