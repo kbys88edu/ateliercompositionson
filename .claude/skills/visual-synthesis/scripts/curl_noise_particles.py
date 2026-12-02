@@ -67,6 +67,9 @@ def parse_args(argv=None):
     p.add_argument("--point-size", type=float, default=1.0)
     p.add_argument("--ssaa", type=int, default=2)
     p.add_argument("--glow", type=float, default=0.3)
+    p.add_argument("--wind", default="0,0,0", help="constant wind x,y,z added to the curl flow (units/s), e.g. 0.25,0.03,0")
+    p.add_argument("--gust", type=float, default=0.0, help="0..1 wind strength breathing over time")
+    p.add_argument("--soft", type=float, default=0.0, help="0..1 soft texture: motion streaks + stacked bloom + filmic roll-off")
     p.add_argument("--check-div", action="store_true", help="print divergence of curl vs gradient field and exit")
     return p.parse_args(argv)
 
@@ -150,15 +153,19 @@ def main(argv=None):
           f"{total} frames -> {out}", file=sys.stderr)
 
     dt = 1.0 / a.fps / a.substeps
+    wind = np.array([float(x) for x in a.wind.split(",")], np.float32)
+    gust = lambda t: 1.0 + a.gust * (0.4 * np.sin(t * 0.8) + 0.25 * np.sin(t * 2.1 + 1.1))  # noqa: E731
+    prev_pos = None
     accum = None
     t0 = time.time()
     for i in range(total):
         t = i / a.fps
+        prev_pos = pos.copy() if (a.soft > 0 and i > 0) else None   # for motion streaks
         for s in range(a.substeps):                         # RK2 (midpoint) advection
             ts = t + s * dt
             k1 = vel_fn(pos, ts) * norm
             k2 = vel_fn(pos + k1 * (dt / 2), ts + dt / 2) * norm
-            pos += k2 * dt
+            pos += k2 * dt + wind * gust(ts) * dt
         if a.respawn > 0:
             m = rng.random(len(pos)) < a.respawn / a.fps
             pos[m] = origin[m]
@@ -172,14 +179,27 @@ def main(argv=None):
             continue
         k = i / max(total - 1, 1)
         cam = vslib.Camera(W * S, H * S, a.fov, dist, a.yaw + (k - 0.5) * a.orbit, a.pitch)
-        xy, depth = cam.project(pos)
-        img = vslib.splat_points(xy, depth, col, W * S, H * S, mode=a.mode,
-                                 point_size=max(1, round(a.point_size * S)), gain=a.gain)
+        n_streak = 1 + int(round(3 * a.soft)) if prev_pos is not None else 1
+        img = None
+        for j in range(n_streak):                          # streaks between last and current position
+            f = j / max(1, n_streak - 1) if n_streak > 1 else 0.0
+            pj = pos if n_streak == 1 else pos * (1 - f) + prev_pos * f
+            xy, depth = cam.project(pj)
+            cj = col if n_streak == 1 else col * (1.0 - 0.6 * f)
+            im = vslib.splat_points(xy, depth, cj, W * S, H * S, mode=a.mode,
+                                    point_size=max(1, round(a.point_size * S)), gain=a.gain)
+            img = im if img is None else img + im
+        img = img / n_streak
         img = vslib.downsample(img, S)
         if a.trails > 0:                                    # Feedback TOP: prev * decay + new
             accum = img if accum is None else np.maximum(img, accum * a.trails)
             img = accum
-        img = vslib.glow(img, radius=max(2, W // 160), strength=a.glow)
+        if a.soft > 0:
+            img = vslib.soft_bloom(img, radii=(max(1, W // 540), max(3, W // 180), max(8, W // 60)),
+                                   weights=(0.6 * a.soft, 0.4 * a.soft, 0.3 * a.soft), core=1.0 - 0.4 * a.soft)
+            img = vslib.tonemap(img, 1.0 + 1.5 * a.soft)
+        else:
+            img = vslib.glow(img, radius=max(2, W // 160), strength=a.glow)
         frame = vslib.to_uint8(img)
         if writer:
             writer.write(frame)

@@ -517,3 +517,20 @@ def read_ply(path):
     else:
         rgb = np.ones_like(xyz)
     return xyz, rgb
+
+
+def soft_bloom(img: np.ndarray, radii=(2, 6, 18), weights=(0.6, 0.35, 0.25), core=0.55) -> np.ndarray:
+    """Soft, airy particle look: keep a little of the sharp core, add a stack of wider blurs.
+
+    ~ chain of Blur TOPs added together (or Bloom TOP). Radii are in output pixels.
+    """
+    out = img * core
+    for r, w in zip(radii, weights):
+        if r > 0 and w > 0:
+            out = out + box_blur(box_blur(img, r), max(1, r // 2)) * w   # 2 passes ~ gaussian
+    return out
+
+
+def tonemap(img: np.ndarray, exposure=1.0) -> np.ndarray:
+    """Filmic-ish 1 - exp(-x): highlights roll off softly instead of clipping hard."""
+    return 1.0 - np.exp(-np.clip(img, 0, None) * exposure)

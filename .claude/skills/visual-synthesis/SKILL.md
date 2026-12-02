@@ -17,7 +17,7 @@ Check these in order; the first match wins.
 | An attached machine has TouchDesigner (`TouchDesigner.exe` / `/Applications/TouchDesigner.app`) **and** the job is heavy: > 1M points per frame, PBR/raytraced look, > 30 s at 1080p, or the user wants a `.toe` to keep tweaking | **TouchDesigner** (see `td/README.md`) |
 | Anything else — offline render of a still or a short clip, cloud session, no machine attached, TD not installed | **Code only** with `scripts/` (this is the default) |
 
-Code-only render cost on a 4-core cloud CPU (measured, 720×900): texture points 0.7 s/still · grass 2–3 s/frame · glossy 6–18 s/frame · curl particles ~0.4 s/frame · datamosh ~15 fps · point-cloud lines ~6 fps. For a 1080×1350, 6 s reel expect 1–30 min. If an estimate exceeds ~30 min, either lower `--ssaa`/`--quality`/size for a preview first, or switch to the TD route when a machine has it.
+Code-only render cost on a 4-core cloud CPU (measured, 720×900): texture points 0.7 s/still · grass 2–3 s/frame · glossy 6–18 s/frame · curl particles ~0.4 s/frame · datamosh ~15 fps · point-cloud lines ~6 fps · wavy sheets ~3 s/frame · text sweep ~1 s/frame. For a 1080×1350, 6 s reel expect 1–30 min. If an estimate exceeds ~30 min, either lower `--ssaa`/`--quality`/size for a preview first, or switch to the TD route when a machine has it.
 
 To check for TD on an attached machine, run the check there (`_host`), never in this container: Windows `where /r "C:\Program Files\Derivative" TouchDesigner.exe`, macOS `ls /Applications | grep -i touchdesigner`.
 
@@ -31,6 +31,8 @@ To check for TD on an attached machine, run the check there (`_host`), never in 
 | Chrome / glossy twisted ribbon sculpture | 04 Glossy surface | `glossy_surface.py` | Pattern → Copy → Skin → Twist → PBR |
 | Glitch smear, pixels dragged by motion | 05 Datamosh | `datamosh.py` | opticalFlow → GLSL Multi ↔ Feedback |
 | 3D scan (.ply) as particles with threads of lines | 06 Point-cloud lines | `point_cloud_lines.py` | Point File In → Particle POP → Line Break POP |
+| Soft glowing silk / aurora ribbons blowing in wind | 07 Wavy particles | `wavy_particles.py` | Particle POP → Math Mix (PartLifeNormalized) |
+| Text / logo dissolving into particles behind a sweep line | 08 Particle sweep | `text_sweep.py` | Text TOP → TOP to POP → Delete → Particle → Group P(0)<slider → Noise |
 
 Read `methods/NN-*.md` for the method you use: it has the TD network with the tutorial's parameter values, the code flag for each, and tuning notes. Methods chain: 01's colours seed 02's particles; any output can go through 05.
 
@@ -46,6 +48,8 @@ python3 $S/living_grass.py          --out grass.mp4 --seconds 6
 python3 $S/glossy_surface.py        --out glossy.mp4 --seconds 6 --quality 1   # preview, then --quality 2
 python3 $S/datamosh.py              --input clip.mp4 --out mosh.mp4 --mosh-at 2.0
 python3 $S/point_cloud_lines.py     --ply scan.ply --out lines.mp4 --rotate -90,0,0 --mono
+python3 $S/wavy_particles.py        --out wavy.mp4 --seconds 8 --palette ice
+python3 $S/text_sweep.py            --text "風を\n感じる" --out sweep.mp4
 ```
 
 Every script: `--help` lists all flags; `.png` output = one still, `.mp4` = H.264 yuv420p (plays on Instagram/phones); default size 1080×1350 (IG portrait), `--size 1080x1920` for Reels/Stories.
@@ -71,6 +75,7 @@ When the user sends another tutorial, add it as a new method the same way:
 | Additive points blow out to white or go dark when grid size changes | Use the density-normalised `gain` (≈1–1.5), not a raw multiplier |
 | Particles clump into dots / tear open holes | Using a gradient or raw noise as velocity; velocity must be `curl(ψ)` (div = 0) |
 | Glossy surface shows dot/moire pattern | Surfels too sparse: raise `--quality` (2 is clean) |
+| Particles look hard, dotted, "digital" | Add softness: life fade, motion streaks, stacked bloom + tonemap (`wavy_particles.py` defaults, or `--soft 1` on 02); wind feel = constant drift + gusts (`--wind`, `--gust`) |
 | Datamosh does nothing | Source has no motion (still shots) or the I-frame reset is too frequent; use moving footage, `--iframe-every 0` |
 | `Permission denied` running a script | Call through `python3`, not the bare path |
 | ffmpeg not found | `apt-get install -y ffmpeg` (cloud) or install on the user's machine |
