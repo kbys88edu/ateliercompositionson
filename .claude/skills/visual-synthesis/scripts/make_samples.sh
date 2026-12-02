@@ -37,6 +37,9 @@ JOBS
 # heaviest first so the parallel run finishes sooner
 xargs -P "$JOBS" -I{} bash -c '{} 2>&1 | grep -E "wrote|Error|Traceback" || true' < "$TMP/jobs.txt"
 
+for f in "$OUT"/*.mp4; do                   # shrink for the repo (renders are crf 18)
+  ffmpeg -v error -y -i "$f" -c:v libx264 -pix_fmt yuv420p -crf 28 -preset slow -movflags +faststart -an "$TMP/c.mp4" && mv "$TMP/c.mp4" "$f"
+done
 for f in "$OUT"/*.mp4; do                   # poster frame (middle) for previews
   d=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$f")
   ffmpeg -v error -y -ss "$(python3 -c "print($d/2)")" -i "$f" -frames:v 1 "${f%.mp4}.jpg"
