@@ -61,6 +61,7 @@ def parse_args(argv=None):
     p.add_argument("--flowers", type=float, default=0.03, help="fraction of tall blades with a flower")
     p.add_argument("--flower-color", default="0.95,0.9,0.85")
     p.add_argument("--palette", default="meadow", choices=sorted(PALETTES))
+    p.add_argument("--input", help="image/video: blades take their colour from it (Lookup Texture by base position)")
     p.add_argument("--yaw", type=float, default=20)
     p.add_argument("--pitch", type=float, default=9)
     p.add_argument("--orbit", type=float, default=8)
@@ -115,9 +116,14 @@ def main(argv=None):
     weight = np.clip((S_ * h[B] - a.threshold * h[B] / a.height * 0.5) / (h[B] * 0.6), 0, 1)
     weight = weight * weight * (3 - 2 * weight)                                  # smoothstep ~ LineSmooth
     col_static = vslib.ramp(S_, ramp_stops) * shade[B, None] * (0.35 + 0.65 * S_[:, None])
+    src = vslib.FrameSource(a.input, 480, a.fps) if a.input else None
+    ub, vb = (base[:, 0] + 1) / 2, (base[:, 2] + 1) / 2                         # field -> image uv (far = top)
     t0 = time.time()
     for i in range(total):
         t = i / a.fps
+        if src is not None:                                                      # colour from the image/video
+            col_static = (src.sample(ub, vb, i)[B] * 1.25 * shade[B, None]
+                          * (0.25 + 0.75 * S_[:, None])).astype(np.float32)
         # Pattern: sine sway along the blade, phase animated (Phase Y = absTime.seconds * 0.1)
         sway = a.sway * np.sin(6.283 * (a.cycles * S_ * 0.25 + phase[B] + t * a.phase_speed * 10)) * S_
         # curl3d noise wind sampled at each blade's tip region (one sample per blade, cheap & coherent)

@@ -69,6 +69,7 @@ def parse_args(argv=None):
     p.add_argument("--streak", type=int, default=4, help="motion-streak samples per particle (1 = dots)")
     p.add_argument("--streak-len", type=float, default=0.5, help="streak length in frames")
     p.add_argument("--palette", default="ice", choices=sorted(PALETTES))
+    p.add_argument("--input", help="image/video: ribbons are coloured by it (u = emit position, v = life)")
     p.add_argument("--exposure", type=float, default=4.0)
     p.add_argument("--bloom", type=float, default=1.0, help="soft bloom amount")
     p.add_argument("--yaw", type=float, default=-8)
@@ -136,6 +137,7 @@ def main(argv=None):
     writer = vslib.VideoWriter(out, W, H, a.fps) if want_video else None
     dist = 2.0 / (np.tan(np.radians(a.fov) / 2) * min(W / H, 1.0)) / a.zoom
     print(f"[wavy_particles] {a.particles:,} particles x {a.streak} streak samples, {total} frame(s)", file=sys.stderr)
+    src = vslib.FrameSource(a.input, 480, a.fps) if a.input else None
     t0 = time.time()
     for i in range(total):
         t = i / a.fps + 3.0                                               # start mid-flow, not empty
@@ -147,7 +149,10 @@ def main(argv=None):
             ts = t - k / max(1, a.streak - 1 if a.streak > 1 else 1) * a.streak_len / a.fps
             P, life = sheets.positions(ts)
             fade = np.sin(np.pi * life) ** 1.5                            # soft birth & death
-            col = vslib.ramp(life, ramp) * fade[:, None]
+            if src is not None:
+                col = src.sample((sheets.x0 + 2.6) / 5.2, 1 - life, i) * 1.6 * fade[:, None]
+            else:
+                col = vslib.ramp(life, ramp) * fade[:, None]
             if hits is None:
                 hits = vslib.mean_hits(cam.project(P)[0], W * S, H * S)
             img = vslib.render_particles_3d(P, col, cam, W, H, S, dof=a.dof, fog=a.fog, hits=hits)

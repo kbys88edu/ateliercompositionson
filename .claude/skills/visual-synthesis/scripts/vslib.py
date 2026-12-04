@@ -608,3 +608,323 @@ def fine_noise(P, t, freq=4.0, speed=1.0, seed=11):
         ph = rng.uniform(0, 6.283, 6).astype(np.float32)
         out[:, c] = (np.sin(P @ k.T + ph + w * t)).sum(1) / np.sqrt(3.0)
     return out
+
+
+# ---------------------------------------------------------------- opaque spheres + bokeh depth of field
+def hex_kernel(radius: float, rim=0.35, angle_deg=0.0) -> np.ndarray:
+    """Hexagonal aperture (6-blade iris) as a normalised blur kernel. ~ Bokeh TOP / Redshift bokeh 'blades=6'.
+
+    rim > 0 brightens the edge (real lens bokeh discs have a brighter outline)."""
+    r = max(float(radius), 0.5)
+    n = int(np.ceil(r)) + 1
+    y, x = np.mgrid[-n:n + 1, -n:n + 1].astype(np.float32)
+    a = np.radians(angle_deg)
+    x, y = x * np.cos(a) - y * np.sin(a), x * np.sin(a) + y * np.cos(a)
+    s3 = np.sqrt(3.0)
+    d = np.maximum(np.abs(y) / (s3 / 2), (s3 * np.abs(x) + np.abs(y)) / s3) / r      # 1 at the hexagon edge
+    k = np.clip((1.0 - d) * r + 0.5, 0, 1)                                            # 1 px antialiased edge
+    k *= 1.0 + rim * np.clip(d, 0, 1) ** 4
+    return (k / k.sum()).astype(np.float32)
+
+
+def fft_convolve(img: np.ndarray, kernel: np.ndarray) -> np.ndarray:
+    """2D convolution of an (H,W,C) image with a small kernel via FFT (numpy only, zero padding)."""
+    H, W = img.shape[:2]
+    kh, kw = kernel.shape
+    fh, fw = H + kh, W + kw
+    K = np.fft.rfft2(kernel, (fh, fw))
+    out = np.empty_like(img)
+    for c in range(img.shape[2]):
+        r = np.fft.irfft2(np.fft.rfft2(img[..., c], (fh, fw)) * K, (fh, fw))
+        out[..., c] = r[kh // 2: kh // 2 + H, kw // 2: kw // 2 + W]
+    return out
+
+
+def splat_spheres(xy, depth, radius_px, rgb, width, height, *, light=(-0.45, 0.6, 0.65),
+                  spec_power=90.0, spec=3.0, ambient=0.12, rim=0.25, max_radius=16):
+    """Opaque shaded spheres (~ Geometry COMP instancing a Sphere SOP + PBR, or Houdini point render).
+
+    Each point is drawn as a disc whose pixels get a sphere normal -> Lambert + Blinn-Phong highlight.
+    Highlights are HDR (spec > 1) so that, once defocused, they bloom into bright bokeh discs.
+    Returns colour (H,W,3), alpha coverage (H,W,1) and zbuf (H,W)."""
+    L = np.asarray(light, np.float32)
+    L = L / np.linalg.norm(L)
+    Hh = L + np.array([0, 0, 1], np.float32)
+    Hh = Hh / np.linalg.norm(Hh)
+    col = np.zeros((height * width, 3), np.float32)
+    zbuf = np.full(height * width, np.inf, np.float32)
+    if len(depth) == 0:
+        return col.reshape(height, width, 3), np.zeros((height, width, 1), np.float32), zbuf.reshape(height, width)
+    rad = np.clip(np.asarray(radius_px, np.float32), 0.5, max_radius)
+    order = np.argsort(depth, kind="stable")                              # nearest first
+    cx, cy, cz, cr, cc = xy[order, 0], xy[order, 1], depth[order], rad[order], rgb[order]
+    wr = cr * cz                                                          # sphere radius in depth units (px*depth)
+    ix0 = np.floor(cx).astype(np.int64)
+    iy0 = np.floor(cy).astype(np.int64)
+    R = int(np.ceil(rad.max()))
+    by_ring = {}
+    for dy in range(-R, R + 1):
+        for dx in range(-R, R + 1):
+            d2 = dx * dx + dy * dy
+            m = int(np.ceil(np.sqrt(d2)))
+            if m not in by_ring:
+                by_ring[m] = np.flatnonzero(cr + 0.5 > m)                 # points big enough to reach this ring
+            sub = by_ring[m]
+            if len(sub) == 0:
+                continue
+            fx = (ix0[sub] + dx + 0.5 - cx[sub]) / cr[sub]                # pixel offset from centre in radii
+            fy = (iy0[sub] + dy + 0.5 - cy[sub]) / cr[sub]
+            q = fx * fx + fy * fy
+            ok = q <= 1.0
+            ix, iy = ix0[sub] + dx, iy0[sub] + dy
+            ok &= (ix >= 0) & (ix < width) & (iy >= 0) & (iy < height)
+            if not ok.any():
+                continue
+            s = sub[ok]
+            nx, ny = fx[ok], -fy[ok]
+            nz = np.sqrt(np.clip(1.0 - q[ok], 0, 1))
+            z = cz[s] - nz * wr[s] / max(width, height)                    # front surface of the sphere
+            lin = iy[ok] * width + ix[ok]
+            o = np.lexsort((z, lin))                                       # per pixel: nearest first
+            lin, z, s, nx, ny, nz = lin[o], z[o], s[o], nx[o], ny[o], nz[o]
+            first = np.ones(len(lin), bool)
+            first[1:] = lin[1:] != lin[:-1]
+            lin, z, s, nx, ny, nz = lin[first], z[first], s[first], nx[first], ny[first], nz[first]
+            closer = z < zbuf[lin]
+            lin, z, s, nx, ny, nz = lin[closer], z[closer], s[closer], nx[closer], ny[closer], nz[closer]
+            ndl = np.clip(nx * L[0] + ny * L[1] + nz * L[2], 0, 1)
+            ndh = np.clip(nx * Hh[0] + ny * Hh[1] + nz * Hh[2], 0, 1)
+            fres = (1.0 - nz) ** 3 * rim
+            # rim light tinted by the sphere colour (white rim turns saturated reds pink)
+            shade = (cc[s] * (ambient + (1 - ambient) * ndl + 2.0 * fres)[:, None]
+                     + (spec * ndh ** spec_power + 0.15 * fres)[:, None])
+            col[lin] = shade
+            zbuf[lin] = z
+    alpha = np.isfinite(zbuf).astype(np.float32)
+    return col.reshape(height, width, 3), alpha.reshape(height, width, 1), zbuf.reshape(height, width)
+
+
+def render_spheres_bokeh(xy, depth, radius_px, rgb, width, height, ssaa=1, *, focus, aperture=40.0,
+                         max_coc=40.0, layers=10, blades_angle=0.0, bokeh_rim=0.35, **shade):
+    """Opaque spheres with lens depth of field: hexagonal bokeh, near AND far blur.
+
+    Layered DOF (~ Render TOP + Depth TOP -> Bokeh / Luma Blur, or Redshift DOF): points are binned by
+    signed circle of confusion, each bin is rendered as opaque spheres, its colour and coverage are blurred
+    with a hexagon of that radius, then bins are composited back to front ('over').
+    coc_px = aperture * |depth - focus| / depth (thin lens), at output resolution.
+    xy / radius_px are in the ssaa-scaled pixel grid; the result is at output resolution."""
+    S = max(1, ssaa)
+    coc = aperture * (depth - focus) / np.maximum(depth, 1e-3)
+    coc = np.clip(coc, -max_coc, max_coc)
+    out = np.zeros((height, width, 3), np.float32)
+    if len(depth) == 0:
+        return out
+    # bins: equal steps in sqrt(|coc|) so the sharp zone gets the most bins
+    sgn = np.sign(coc) * np.sqrt(np.abs(coc))
+    edges = np.linspace(sgn.min() - 1e-6, sgn.max() + 1e-6, layers + 1)
+    idx = np.clip(np.searchsorted(edges, sgn, side="right") - 1, 0, layers - 1)
+    bins = [k for k in range(layers) if (idx == k).any()]
+    bins.sort(key=lambda k: -np.median(depth[idx == k]))                  # far first
+    for k in bins:
+        m = idx == k
+        c, a, _ = splat_spheres(xy[m], depth[m], radius_px[m], rgb[m], width * S, height * S, **shade)
+        ca = downsample(np.concatenate([c * a, a], 2), S)
+        r = float(np.median(np.abs(coc[m])))
+        if r >= 0.75:
+            ca = fft_convolve(ca, hex_kernel(r, bokeh_rim, blades_angle))
+        out = out * (1 - np.clip(ca[..., 3:4], 0, 1)) + ca[..., :3]
+    return out
+
+
+# ---------------------------------------------------------------- 2D grid fluid (FLIP-lite) for tracer particles
+class Fluid2D:
+    """Incompressible 2D fluid on an N x N grid over the unit square (~ Houdini FLIP solver, collapsed to 2D).
+
+    Stable-fluids step: semi-Lagrangian advection -> collider velocity -> vorticity confinement ->
+    exact pressure projection (FFT). Particles are advected through the grid velocity and carry their
+    group attribute exactly, so two-colour marbling stays razor sharp although the grid is coarse.
+    Colliders: list of (cx, cy, r, vx, vy) solid discs imposing their velocity (~ static/moving sphere RBDs)."""
+
+    def __init__(self, n=128, vorticity=2.0):
+        self.n = n
+        self.u = np.zeros((n, n), np.float32)            # [y, x]
+        self.v = np.zeros((n, n), np.float32)
+        self.vort = vorticity
+        c = (np.arange(n, dtype=np.float32) + 0.5) / n
+        self.X, self.Y = np.meshgrid(c, c)
+
+    def sample(self, f, x, y):
+        n = self.n
+        gx = np.clip(x * n - 0.5, 0, n - 1.001)
+        gy = np.clip(y * n - 0.5, 0, n - 1.001)
+        i, j = gx.astype(np.int64), gy.astype(np.int64)
+        fx, fy = gx - i, gy - j
+        return ((f[j, i] * (1 - fx) + f[j, i + 1] * fx) * (1 - fy)
+                + (f[j + 1, i] * (1 - fx) + f[j + 1, i + 1] * fx) * fy)
+
+    def velocity(self, P):
+        return np.stack([self.sample(self.u, P[:, 0], P[:, 1]), self.sample(self.v, P[:, 0], P[:, 1])], 1)
+
+    def step(self, dt, colliders=(), force=None, damping=0.0):
+        """force: optional (fu, fv) arrays on the grid (~ wind map / Source Volume velocity), domain units/s^2."""
+        n, u, v = self.n, self.u, self.v
+        bx, by = self.X - dt * u, self.Y - dt * v                          # advect (backtrace)
+        u, v = self.sample(u, bx, by), self.sample(v, bx, by)
+        if force is not None:
+            u, v = u + dt * force[0], v + dt * force[1]
+        if damping > 0:
+            u, v = u * (1 - damping * dt), v * (1 - damping * dt)
+        for cx, cy, r, vx, vy in colliders:                                 # moving solid spheres
+            w = np.clip((r - np.hypot(self.X - cx, self.Y - cy)) * n * 0.5 + 0.5, 0, 1)
+            u, v = u * (1 - w) + vx * w, v * (1 - w) + vy * w
+        if self.vort > 0:                                                    # vorticity confinement
+            w = (np.gradient(v, axis=1) - np.gradient(u, axis=0)) * n
+            aw = np.abs(w)
+            gx, gy = np.gradient(aw, axis=1), np.gradient(aw, axis=0)
+            l = np.sqrt(gx * gx + gy * gy) + 1e-6
+            u = u + dt * self.vort * (gy / l) * w / n
+            v = v - dt * self.vort * (gx / l) * w / n
+        u, v = self.project(u, v)
+        self.u, self.v = u.astype(np.float32), v.astype(np.float32)
+
+    @staticmethod
+    def project(u, v):
+        """Exact pressure projection (Helmholtz) in a closed box: mirror-extend so that the normal velocity
+        is odd across each wall (zero flux), FFT, remove the gradient part k(k.u)/|k|^2, crop back."""
+        n_y, n_x = u.shape
+        U = np.concatenate([u, -u[:, ::-1]], 1)
+        U = np.concatenate([U, U[::-1]], 0)
+        V = np.concatenate([v, -v[::-1]], 0)
+        V = np.concatenate([V, V[:, ::-1]], 1)
+        Fu, Fv = np.fft.fft2(U), np.fft.fft2(V)
+        kx = np.fft.fftfreq(2 * n_x)[None, :]
+        ky = np.fft.fftfreq(2 * n_y)[:, None]
+        k2 = kx * kx + ky * ky
+        k2[0, 0] = 1.0
+        d = (kx * Fu + ky * Fv) / k2
+        u = np.real(np.fft.ifft2(Fu - kx * d))[:n_y, :n_x]
+        v = np.real(np.fft.ifft2(Fv - ky * d))[:n_y, :n_x]
+        return u, v
+
+    def divergence(self):
+        return float(np.abs(np.gradient(self.u, axis=1) + np.gradient(self.v, axis=0)).mean() * self.n)
+
+    def advect_particles(self, P, dt, colliders=()):
+        mid = np.clip(P + 0.5 * dt * self.velocity(P), 0, 1)                # RK2
+        P = np.clip(P + dt * self.velocity(mid), 1e-4, 1 - 1e-4)
+        # no push-out: inside a collider the grid velocity IS the collider velocity, so particles ride along.
+        # Pushing them to the surface compresses them and leaves empty voids in the wake.
+        return np.clip(P, 1e-4, 1 - 1e-4).astype(np.float32)
+
+
+# ---------------------------------------------------------------- audio reactivity
+def read_audio(path, sr=22050) -> np.ndarray:
+    """Mono float32 samples via ffmpeg (~ Audio File In CHOP). Works on audio files and on videos with sound."""
+    require_ffmpeg()
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-ac", "1", "-ar", str(sr),
+                          "-f", "f32le", "-"], capture_output=True, check=True).stdout
+    return np.frombuffer(raw, np.float32)
+
+
+def audio_bands(samples, sr, fps, n_frames, bands=None, attack=0.6, release=0.12):
+    """Per-video-frame band envelopes in 0..1 (~ Audio Analysis CHOP 'kick' / 'snare' -> Lag CHOP -> Math CHOP).
+
+    For each frame: FFT of a 2048-sample window -> energy in each band -> onset (positive spectral flux)
+    -> normalised by its 98th percentile -> lag (fast attack, slow release). bands = {name: (lo_hz, hi_hz)}."""
+    bands = bands or {"kick": (35, 120), "snare": (1500, 5000), "level": (20, 10000)}
+    win = 2048
+    hann = np.hanning(win).astype(np.float32)
+    freqs = np.fft.rfftfreq(win, 1 / sr)
+    pad = np.concatenate([np.zeros(win, np.float32), samples, np.zeros(win, np.float32)])
+    energy = {k: np.zeros(n_frames, np.float32) for k in bands}
+    for i in range(n_frames):
+        c = win + int(i / fps * sr)
+        spec = np.abs(np.fft.rfft(pad[c - win // 2: c + win // 2] * hann))
+        for k, (lo, hi) in bands.items():
+            energy[k][i] = spec[(freqs >= lo) & (freqs < hi)].mean()
+    out = {}
+    for k, e in energy.items():
+        x = np.log1p(e * 50)
+        sig = x if k == "level" else np.maximum(np.diff(x, prepend=x[:1]), 0)   # onsets for hits, level as is
+        sig = sig / (np.percentile(sig, 98) + 1e-6)
+        env = np.zeros_like(sig)
+        for i in range(len(sig)):                                       # Lag CHOP
+            prev = env[i - 1] if i else 0.0
+            a = attack if sig[i] > prev else release
+            env[i] = prev + (min(sig[i], 1.5) - prev) * a
+        out[k] = np.clip(env, 0, 1.5)
+    return out
+
+
+def synthetic_beat(n_frames, fps, bpm=120.0):
+    """Kick on every beat, snare on 2 and 4, as lagged envelopes - used when no audio is given."""
+    t = np.arange(n_frames) / fps
+    beat = t * bpm / 60.0
+    kick = np.exp(-np.mod(beat, 1.0) * 6.0)
+    sn = np.exp(-np.mod(beat - 1.0, 2.0) * 7.0)
+    return {"kick": kick.astype(np.float32), "snare": sn.astype(np.float32),
+            "level": (0.5 + 0.5 * kick).astype(np.float32)}
+
+
+# ---------------------------------------------------------------- image / video as a colour source for any method
+class FrameSource:
+    """Image or video as a texture that every method can look colours up in (~ Movie File In TOP feeding a
+    Lookup Texture). Video frames are decoded once at `width` px wide (uint8 in memory) and loop.
+    frame(i) -> (H, W, 3) float32 for output frame i at the output fps."""
+
+    def __init__(self, path, width=480, fps=30.0):
+        p = Path(path)
+        if p.suffix.lower() in VIDEO_EXT:
+            info = probe_video(p)
+            sw, sh = info["width"], info["height"]
+            if abs(_rotation(p)) % 180 == 90:          # ffmpeg auto-rotates phone video: swap the stored size
+                sw, sh = sh, sw
+            h = int(round(width * sh / sw / 2)) * 2
+            frames = list(VideoReader(p, width, h, fps))
+            self.frames = [(f[..., :3] * 255).astype(np.uint8) for f in frames]
+        else:
+            img = Image.open(p).convert("RGB")
+            h = int(round(width * img.height / img.width))
+            self.frames = [np.asarray(img.resize((width, h), Image.BILINEAR), np.uint8)]
+        self.n = len(self.frames)
+        self.h, self.w = self.frames[0].shape[:2]
+        self.aspect = self.w / self.h
+
+    def frame(self, i=0) -> np.ndarray:
+        return self.frames[i % self.n].astype(np.float32) / 255.0
+
+    def sample(self, u, v, i=0, extend="mirror"):
+        """u, v in 0..1 with v = 0 at the TOP of the image (array convention, unlike sample_texture)."""
+        f = self.frame(i)
+        x = _extend_f(u * (self.w - 1), self.w, extend)
+        y = _extend_f(v * (self.h - 1), self.h, extend)
+        x0, y0 = np.floor(x).astype(np.int64), np.floor(y).astype(np.int64)
+        x1, y1 = np.minimum(x0 + 1, self.w - 1), np.minimum(y0 + 1, self.h - 1)
+        fx, fy = (x - x0)[..., None], (y - y0)[..., None]
+        return ((f[y0, x0] * (1 - fx) + f[y0, x1] * fx) * (1 - fy) + (f[y1, x0] * (1 - fx) + f[y1, x1] * fx) * fy)
+
+
+def _extend_f(x, n, mode):
+    if mode == "repeat":
+        return np.mod(x, n - 1)
+    if mode == "mirror":
+        x = np.mod(x, 2 * (n - 1))
+        return np.where(x > n - 1, 2 * (n - 1) - x, x)
+    return np.clip(x, 0, n - 1)
+
+
+def _rotation(path):
+    out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                          "stream_side_data=rotation", "-of", "csv=p=0", str(path)],
+                         capture_output=True, text=True).stdout.strip()
+    try:
+        return int(float(out.splitlines()[0])) if out else 0
+    except ValueError:
+        return 0
+
+
+def cover_uv(x, y, frame_aspect, src_aspect):
+    """Frame coords x, y in 0..1 -> source uv so the source COVERS the frame (centre crop, no stretch)."""
+    if src_aspect > frame_aspect:
+        return (x - 0.5) * frame_aspect / src_aspect + 0.5, y
+    return x, (y - 0.5) * src_aspect / frame_aspect + 0.5

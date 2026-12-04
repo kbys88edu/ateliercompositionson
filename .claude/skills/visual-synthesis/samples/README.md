@@ -1,7 +1,7 @@
 # Samples — one short video per effect
 
 Rendered code-only (no TouchDesigner) by `bash scripts/make_samples.sh 540x676 4 3`.
-Inputs are procedural (a Mandelbrot still for 01/02/06, a rotating test pattern for 05), so the samples
+Inputs are procedural (a Mandelbrot still for 01/02/06, a rotating test pattern for 05, a procedural figure + depth for 11; 09/10/12 need no input), so the samples
 rebuild anywhere. To render the same set from your own material:
 `IMG=photo.jpg CLIP=footage.mp4 bash scripts/make_samples.sh 1080x1350 6 2`.
 
@@ -15,6 +15,10 @@ rebuild anywhere. To render the same set from your own material:
 | `06-point-cloud-lines.mp4` | point cloud particles + line break | `point_cloud_lines.py --ply cloud.ply --mono` |
 | `07-wavy-particles.mp4` | soft silk ribbons in wind, 3D depth + noise flutter | `wavy_particles.py --particles 400000 --streak 3` |
 | `08-text-sweep.mp4` | text dissolving behind a sweep line, 3D + noise | `text_sweep.py --sweep-start 0.4 --sweep-time 2.4` |
+| `09-fluid-marble.mp4` | crimson/black beads marbled by a FLIP-style fluid, hex bokeh | `fluid_marble.py` |
+| `10-fluid-paint.mp4` | Maelstrom: warped-noise paint blown by a wind map, normal-mapped | `fluid_paint.py` |
+| `11-depth-points.mp4` | procedural figure + depth → point cloud, noise layers on a synthetic beat | `depth_points.py` |
+| `12-gravity-cells.mp4` | grain field, gravity wells open drifting cells | `gravity_cells.py` |
 
 Each `.jpg` is the middle frame (poster). Before promising a look to someone, open the matching sample:
 it shows what the defaults produce.

@@ -33,8 +33,12 @@ python3 $S/text_sweep.py --out $OUT/08-text-sweep.mp4 --size $SIZE --seconds $SE
 python3 $S/texture_lookup_points.py --input $IMG --out $OUT/01-texture-lookup.mp4 --size $SIZE --frames $(python3 -c "print(int($SEC*30))") --orbit 40 --displace luma+wave
 python3 $S/point_cloud_lines.py --ply $TMP/cloud.ply --out $OUT/06-point-cloud-lines.mp4 --size $SIZE --seconds $SEC --mono
 python3 $S/datamosh.py --input $CLIP --out $OUT/05-datamosh.mp4 --mosh-at 0 --block 16
+python3 $S/fluid_marble.py --out $OUT/09-fluid-marble.mp4 --size $SIZE --seconds $SEC
+python3 $S/fluid_paint.py --out $OUT/10-fluid-paint.mp4 --size $SIZE --seconds $SEC
+python3 $S/depth_points.py --out $OUT/11-depth-points.mp4 --size $SIZE --seconds $SEC
+python3 $S/gravity_cells.py --out $OUT/12-gravity-cells.mp4 --size $SIZE --seconds $SEC
 JOBS
-# heaviest first so the parallel run finishes sooner
+# heaviest first so the parallel run finishes sooner (09 and 10 are the slow new ones: move them up if needed)
 xargs -P "$JOBS" -I{} bash -c '{} 2>&1 | grep -E "wrote|Error|Traceback" || true' < "$TMP/jobs.txt"
 
 for f in "$OUT"/*.mp4; do                   # shrink for the repo (renders are crf 18)

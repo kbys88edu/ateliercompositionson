@@ -57,6 +57,8 @@ def parse_args(argv=None):
     p.add_argument("--metal", type=float, default=0.35, help="Fresnel F0 (0.04 plastic .. 0.9 chrome)")
     p.add_argument("--base", default="0.01,0.012,0.015", help="diffuse base colour")
     p.add_argument("--tint", default="1,1,1", help="key light tint")
+    p.add_argument("--input", help="image/video used as the environment the chrome reflects (lat-long lookup)")
+    p.add_argument("--env-gain", type=float, default=0.8, help="brightness of the --input environment")
     p.add_argument("--yaw", type=float, default=0)
     p.add_argument("--pitch", type=float, default=0)
     p.add_argument("--fov", type=float, default=35)
@@ -139,6 +141,7 @@ def main(argv=None):
     print(f"[glossy_surface] {len(P0):,} pts x {a.copies} copies = {len(P0) * a.copies:,}, {total} frame(s)",
           file=sys.stderr)
     dist = extent * 1.1 / (math.tan(math.radians(a.fov) / 2) * min(W / H, 1.0)) / a.zoom
+    src = vslib.FrameSource(a.input, 480, a.fps) if a.input else None
     t0 = time.time()
     for i in range(total):
         t = i / a.fps
@@ -163,7 +166,13 @@ def main(argv=None):
         ndv = np.abs(ndv)
         Rr = 2 * ndv[:, None] * nv - V
         fres = a.metal + (1 - a.metal) * (1 - ndv) ** 5
-        col = base_c * (0.3 + 0.7 * ndv[:, None]) + env(Rr, a.roughness, tint) * fres[:, None]
+        envc = env(Rr, a.roughness, tint)
+        if src is not None:                                                  # reflect the video (lat-long env map)
+            u = 0.5 + np.arctan2(Rr[:, 0], -Rr[:, 2]) / (2 * np.pi)
+            v = 0.5 - np.clip(Rr[:, 1], -1, 1) * 0.5
+            vid = src.sample(u * 2.0, v, i)
+            envc = envc + vid ** 2.2 * a.env_gain * (0.3 + 0.7 * (Rr[:, 1:2] > -0.2))   # linearised, darker floor
+        col = base_c * (0.3 + 0.7 * ndv[:, None]) + envc * fres[:, None]
         rgba = np.concatenate([col, np.ones((len(col), 1), np.float32)], 1)
         px = sv * cam.f * (H * S) / 2 / depth * 1.4                              # surfel footprint in px
         psize = np.clip(np.ceil(px), 1, 6).astype(np.int64)
