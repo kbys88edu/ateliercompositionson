@@ -40,7 +40,7 @@ def parse_args(argv=None):
     p.add_argument("--input", help="image or video. Omit for a procedural test texture.")
     p.add_argument("--out", required=True, help=".png/.jpg for a still, .mp4 for video")
     p.add_argument("--size", default="1080x1350", help="output WxH (default 1080x1350 = IG portrait)")
-    p.add_argument("--grid", default="auto", help="points cols x rows, e.g. 320x180. auto = follow texture aspect, ~90k pts")
+    p.add_argument("--grid", default="auto", help="points cols x rows, e.g. 320x180. auto = follow texture aspect, ~360k pts")
     p.add_argument("--frames", type=int, default=0, help="frame count for image input -> video (0 = still)")
     p.add_argument("--fps", type=float, default=30)
     p.add_argument("--max-frames", type=int, default=0, help="cap frames for video input (0 = all)")
@@ -55,7 +55,7 @@ def parse_args(argv=None):
     # geometry
     p.add_argument("--displace", default="luma", choices=["none", "luma", "wave", "luma+wave"])
     p.add_argument("--depth", type=float, default=0.35, help="displacement amount")
-    p.add_argument("--jitter", type=float, default=0.0, help="random point jitter (breaks grid moire)")
+    p.add_argument("--jitter", type=float, default=0.35, help="random point jitter (breaks grid moire)")
     # camera / render
     p.add_argument("--yaw", type=float, default=-18)
     p.add_argument("--pitch", type=float, default=28)
@@ -63,7 +63,7 @@ def parse_args(argv=None):
     p.add_argument("--fov", type=float, default=38)
     p.add_argument("--distance", type=float, default=0, help="camera distance (0 = auto-fit plane in frame)")
     p.add_argument("--mode", default="additive", choices=["additive", "opaque"])
-    p.add_argument("--gain", type=float, default=1.3, help="brightness (additive is density-normalized; 1 = average)")
+    p.add_argument("--gain", type=float, default=0.9, help="brightness (additive is density-normalized; 1 = average)")
     p.add_argument("--point-size", type=float, default=1.0, help="in output pixels")
     p.add_argument("--ssaa", type=int, default=2, help="supersampling factor (anti-aliasing)")
     p.add_argument("--glow", type=float, default=0.35, help="bloom strength (0 = off)")
@@ -108,6 +108,8 @@ def render_frame(tex, a, pos0, u, v, t, cam):
         pos[:, 2] += (vslib.luminance(rgba) - 0.5) * a.depth * 2
     if "wave" in a.displace:
         pos[:, 2] += np.sin(pos[:, 0] * 3.0 + t * 2.0) * np.cos(pos[:, 1] * 2.5 - t * 1.3) * a.depth
+        # harmonics: finer animated noise rides on the big wave (Noise POP, Harmonics 4)
+        pos += vslib.fine_noise(pos0 * 1.0, t, 6.0, 1.2, seed=3, octaves=4) * (a.depth * 0.06)
     xy, depth = cam.project(pos)
     return pos, rgba, xy, depth
 
@@ -142,7 +144,7 @@ def main(argv=None):
 
     aspect = tw / th
     if a.grid == "auto":
-        rows = int(round((90000 / aspect) ** 0.5))
+        rows = int(round((360000 / aspect) ** 0.5))
         cols = int(round(rows * aspect))
     else:
         cols, rows = parse_wh(a.grid)

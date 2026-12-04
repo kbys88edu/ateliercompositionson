@@ -46,7 +46,7 @@ def parse_args(argv=None):
     p.add_argument("--size", default="1080x1350")
     p.add_argument("--seconds", type=float, default=6)
     p.add_argument("--fps", type=float, default=30)
-    p.add_argument("--blades", type=int, default=150, help="grid rows = cols (Grid SOP 150x150)")
+    p.add_argument("--blades", type=int, default=220, help="grid rows = cols (Grid SOP 150x150)")
     p.add_argument("--divisions", type=int, default=24, help="Line SOP divisions (shape resolution)")
     p.add_argument("--samples", type=int, default=0, help="render samples per blade (0 = auto)")
     p.add_argument("--height", type=float, default=0.3, help="blade height (Line Tz)")
@@ -100,7 +100,7 @@ def main(argv=None):
     ns = a.samples or max(a.divisions, int(H * S * a.zoom / 40))                 # enough to look continuous
     s = np.linspace(0, 1, ns, dtype=np.float32)                                  # param along blade
     mul = np.array([float(x) for x in a.multiply.split(",")], np.float32)
-    field = vslib.CurlField("sines", scale=1.0 / a.period * 2.0, octaves=2, seed=a.seed, evolve=0.25 * a.wind)
+    field = vslib.CurlField("sines", scale=1.0 / a.period * 2.0, octaves=4, seed=a.seed, evolve=0.25 * a.wind)
     ramp_stops = PALETTES[a.palette]
     flower_rgb = np.array([float(x) for x in a.flower_color.split(",")], np.float32)
     bg = [float(x) for x in a.bg.split(",")]
@@ -125,7 +125,9 @@ def main(argv=None):
             col_static = (src.sample(ub, vb, i)[B] * 1.25 * shade[B, None]
                           * (0.25 + 0.75 * S_[:, None])).astype(np.float32)
         # Pattern: sine sway along the blade, phase animated (Phase Y = absTime.seconds * 0.1)
-        sway = a.sway * np.sin(6.283 * (a.cycles * S_ * 0.25 + phase[B] + t * a.phase_speed * 10)) * S_
+        arg = 6.283 * (a.cycles * S_ * 0.25 + phase[B] + t * a.phase_speed * 10)
+        sway = a.sway * (np.sin(arg) + 0.35 * np.sin(2.7 * arg + 1.3 * phase[B])
+                         + 0.15 * np.sin(6.1 * arg + 4.0 * phase[B])) / 1.5 * S_       # 3 harmonics: tip flutter
         # curl3d noise wind sampled at each blade's tip region (one sample per blade, cheap & coherent)
         tip = base + np.array([0, a.height, 0], np.float32)
         wind = field.velocity(tip * 1.0, t) * a.amp * mul                         # (nb, 3)

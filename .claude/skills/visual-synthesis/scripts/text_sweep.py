@@ -59,7 +59,7 @@ def parse_args(argv=None):
     p.add_argument("--size", default="1080x1350")
     p.add_argument("--seconds", type=float, default=7)
     p.add_argument("--fps", type=float, default=30)
-    p.add_argument("--points", type=int, default=100000, help="max particles (TD Max Particles)")
+    p.add_argument("--points", type=int, default=260000, help="max particles (TD Max Particles)")
     p.add_argument("--threshold", type=float, default=0.01, help="Delete POP: drop pixels with Color(0) below this")
     p.add_argument("--direction", default="left-to-right",
                    choices=["left-to-right", "right-to-left", "top-to-bottom", "bottom-to-top"])
@@ -159,7 +159,7 @@ def main(argv=None):
     frac = (coord - lo) / max(hi - lo, 1e-6) + rng.normal(0, a.edge_jitter, n)
     t_release = a.sweep_start + np.clip(frac, 0, 1.2) * a.sweep_time
     wind = np.array([float(x) for x in a.wind.split(",")], np.float32)
-    field = vslib.CurlField("sines", scale=1.0 / a.period * 2.5, octaves=2, seed=a.seed, evolve=1.2)
+    field = vslib.CurlField("sines", scale=1.0 / a.period * 2.5, octaves=4, seed=a.seed, evolve=1.2)
     personal = rng.uniform(0.6, 1.4, (n, 1)).astype(np.float32)   # each particle catches the wind differently
     base_col = np.array([float(x) for x in a.color.split(",")], np.float32)
     bg = [float(x) for x in a.bg.split(",")]

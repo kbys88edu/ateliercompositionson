@@ -20,3 +20,9 @@ Script: `scripts/gravity_cells.py` · Source: sarv.vj "gravité" (TD screenshots
 ## Tuning
 - Single big cell (close-up): `--wells 1 --radius 0.22`. Colony: `--wells 20 --cluster 0.9 --radius 0.04`.
 - Fast, ~0.05–0.1 s/frame at 540×676.
+
+## Detail flags
+- `--micro 60 --micro-size 0.22`: small vesicle wells between the cells, wandering faster.
+- `--halo 0.5`: outer membrane ring (second, softer rim at ~1.6 R).
+- `--mottle 0.35`: 6-octave cloudy brightness carried by the grains (microscope plate texture).
+- Well paths and radius LFO are sums of 3 harmonics; `--density 8` grains per pixel.

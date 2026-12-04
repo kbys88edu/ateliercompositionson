@@ -48,7 +48,7 @@ def parse_args(argv=None):
     p.add_argument("--size", default="1080x1350")
     p.add_argument("--seconds", type=float, default=8)
     p.add_argument("--fps", type=float, default=30)
-    p.add_argument("--particles", type=int, default=600000)
+    p.add_argument("--particles", type=int, default=900000)
     p.add_argument("--sheets", type=int, default=3, help="stacked emitter lines (ribbons)")
     p.add_argument("--life", type=float, default=6.0, help="Life Expect (s): time to cross the frame")
     p.add_argument("--travel", type=float, default=3.2, help="distance travelled downwind over one life")
@@ -93,7 +93,7 @@ class Sheets:
         self.y_off = ((sh - (a.sheets - 1) / 2) * 0.45)[self.sheet]
         self.sh_phase = (sh * 2.1)[self.sheet]
         self.sh_freq = (1.0 + sh * 0.17)[self.sheet]
-        self.field = vslib.CurlField("sines", scale=3.0, octaves=2, seed=a.seed, evolve=0.6)
+        self.field = vslib.CurlField("sines", scale=3.0, octaves=4, seed=a.seed, evolve=0.6)
 
     def gust(self, t):
         g = self.a.gust

@@ -594,20 +594,38 @@ def render_particles_3d(P, col, cam, width, height, ssaa=2, *, focus=None, dof=6
     return out
 
 
-def fine_noise(P, t, freq=4.0, speed=1.0, seed=11):
-    """Animated 3D displacement noise (~ Noise POP 'Simplex 4D' with time as 4th dim), unit RMS per axis.
+def fine_noise(P, t, freq=4.0, speed=1.0, seed=11, octaves=3, lacunarity=2.03, gain=0.55):
+    """Animated 3D displacement noise (~ Noise POP 'Simplex 4D', time = 4th dim, with Harmonics), unit RMS per axis.
 
-    Three decorrelated sums of sines in (x, y, z, t) -> smooth in space, keeps moving in time.
-    """
+    Sum of `octaves` harmonics (fBm): each octave has `lacunarity`x the frequency, `gain`x the amplitude and
+    moves faster, so large flowing shapes carry small shivering detail on top (TD Noise: Harmonics /
+    Harmonic Spread / Harmonic Gain). octaves=1 is the old single-scale behaviour."""
     rng = np.random.default_rng(seed)
     out = np.zeros_like(P)
-    for c in range(3):
-        k = rng.normal(size=(6, 3)).astype(np.float32)
-        k = k / np.linalg.norm(k, axis=1, keepdims=True) * freq * rng.uniform(0.7, 1.5, (6, 1)).astype(np.float32)
-        w = rng.uniform(0.6, 1.6, 6).astype(np.float32) * speed * 6.283 * 0.25
-        ph = rng.uniform(0, 6.283, 6).astype(np.float32)
-        out[:, c] = (np.sin(P @ k.T + ph + w * t)).sum(1) / np.sqrt(3.0)
-    return out
+    norm = 0.0
+    for o in range(max(1, octaves)):
+        amp = gain ** o
+        f = freq * lacunarity ** o
+        for c in range(3):
+            k = rng.normal(size=(6, 3)).astype(np.float32)
+            k = k / np.linalg.norm(k, axis=1, keepdims=True) * f * rng.uniform(0.7, 1.5, (6, 1)).astype(np.float32)
+            w = rng.uniform(0.6, 1.6, 6).astype(np.float32) * speed * 6.283 * 0.25 * (1.0 + 0.6 * o)
+            ph = rng.uniform(0, 6.283, 6).astype(np.float32)
+            out[:, c] += amp * (np.sin(P @ k.T + ph + w * t)).sum(1) / np.sqrt(3.0)
+        norm += amp * amp
+    return out / np.sqrt(norm)
+
+
+def fbm(perlin, x, y, z, octaves=5, lacunarity=2.0, gain=0.5):
+    """fBm of a Perlin3 (~ Noise TOP with Harmonics). Roughly unit range per octave sum."""
+    out = np.zeros_like(x, dtype=np.float32)
+    amp, f, tot = 1.0, 1.0, 0.0
+    for o in range(octaves):
+        out += amp * perlin(x * f + o * 17.3, y * f - o * 9.1, z * f + o * 3.7)
+        tot += amp
+        amp *= gain
+        f *= lacunarity
+    return out / tot * 1.6
 
 
 # ---------------------------------------------------------------- opaque spheres + bokeh depth of field

@@ -51,7 +51,7 @@ def parse_args(argv=None):
     p.add_argument("--seconds", type=float, default=6)
     p.add_argument("--fps", type=float, default=30)
     # points + group
-    p.add_argument("--particle-separation", type=float, default=0.0042, help="spacing in domain units (domain = 1)")
+    p.add_argument("--particle-separation", type=float, default=0.0032, help="spacing in domain units (domain = 1)")
     p.add_argument("--layers", type=int, default=2, help="point layers through the sheet thickness")
     p.add_argument("--group-mode", default="box", choices=["box", "stripes", "noise"])
     p.add_argument("--group-box", default="0,0.52,1,1", help="x0,y0,x1,y1 of the 'density' bounding box")
@@ -64,11 +64,15 @@ def parse_args(argv=None):
     # FLIP
     p.add_argument("--radius-scale", type=float, default=1.2, help="sphere radius = separation/2 * this")
     p.add_argument("--grid-scale", type=float, default=2.0, help="grid cell = separation * this (lower = finer, slower)")
-    p.add_argument("--max-grid", type=int, default=160)
+    p.add_argument("--max-grid", type=int, default=200)
     p.add_argument("--colliders", type=int, default=4, help="moving sphere colliders stirring the fluid")
     p.add_argument("--collider-radius", type=float, default=0.09)
     p.add_argument("--stir", type=float, default=0.6, help="collider speed (domain units / sim second)")
     p.add_argument("--vorticity", type=float, default=2.5, help="vorticity confinement (curl detail)")
+    p.add_argument("--turbulence", type=float, default=0.8, help="multi-octave curl-noise force: small eddies everywhere")
+    p.add_argument("--turb-octaves", type=int, default=4)
+    p.add_argument("--size-var", type=float, default=0.25, help="random spread of sphere radii")
+    p.add_argument("--wave-octaves", type=int, default=5, help="harmonics of the sheet's height field")
     p.add_argument("--sim-speed", type=float, default=1.0, help="sim seconds per real second (Scale Time)")
     p.add_argument("--preroll", type=float, default=5.0, help="sim seconds before frame 1 (marbling develops)")
     p.add_argument("--substeps", type=int, default=1)
@@ -85,8 +89,8 @@ def parse_args(argv=None):
     p.add_argument("--pitch", type=float, default=24)
     p.add_argument("--orbit", type=float, default=8, help="yaw sweep over the clip")
     p.add_argument("--dolly", type=float, default=0.08)
-    p.add_argument("--focus", type=float, default=0.35, help="focus depth as percentile 0..1 of visible depths")
-    p.add_argument("--aperture", type=float, default=55, help="bokeh size: coc px = aperture*|z-f|/z (at 1080 px wide)")
+    p.add_argument("--focus", type=float, default=0.5, help="focus depth as percentile 0..1 of visible depths")
+    p.add_argument("--aperture", type=float, default=34, help="bokeh size: coc px = aperture*|z-f|/z (at 1080 px wide)")
     p.add_argument("--max-coc", type=float, default=60)
     p.add_argument("--dof-layers", type=int, default=10)
     p.add_argument("--spec", type=float, default=2.2, help="highlight strength (HDR -> bright bokeh)")
@@ -144,6 +148,19 @@ def main(argv=None):
                                rng.uniform(0, 6.283, 8), rng.uniform(0, 6.283, 8)])
     n_grid = int(min(a.max_grid, round(1.0 / (a.particle_separation * a.grid_scale))))
     fluid = vslib.Fluid2D(n_grid, a.vorticity)
+    turb_p = vslib.Perlin3(a.seed + 7)
+
+    def turb_force(t):
+        """Curl of a multi-octave Perlin stream function (div-free): eddies at every scale, not only behind colliders."""
+        if a.turbulence <= 0:
+            return None
+        X, Y = fluid.X, fluid.Y
+        e = 0.5 / n_grid
+        z = np.full_like(X, t * 0.3)
+        psi = lambda x, y: vslib.fbm(turb_p, x * 4, y * 4, z, a.turb_octaves, 2.1, 0.6)   # noqa: E731
+        fx = (psi(X, Y + e) - psi(X, Y - e)) / (2 * e)
+        fy = -(psi(X + e, Y) - psi(X - e, Y)) / (2 * e)
+        return fx * a.turbulence * 0.02, fy * a.turbulence * 0.02
 
     if a.check_div:
         for i in range(30):
@@ -165,15 +182,21 @@ def main(argv=None):
         img_c = src.sample(*vslib.cover_uv(P2[:, 0], 1 - P2[:, 1], 1.0, src.aspect), 0) ** 1.4 * 1.1               # a bit of contrast, sRGB-ish
         base = base * (1 - a.input_mix) + img_c.astype(np.float32) * a.input_mix
     base[accent] = np.array(pal[2], np.float32) * a.glint
-    base *= rng.uniform(0.8, 1.15, (len(base), 1)).astype(np.float32)          # per-sphere variation
+    base *= rng.uniform(0.75, 1.2, (len(base), 1)).astype(np.float32)          # per-sphere brightness
+    base *= 1 + rng.normal(0, 0.06, base.shape).astype(np.float32)              # slight hue jitter
+    base = np.clip(base, 0, None)
+    size_k = np.exp(rng.normal(0, a.size_var, len(base))).astype(np.float32)   # per-sphere radius
     print(f"[fluid_marble] {len(P2):,} particles, grid {n_grid}^2", file=sys.stderr)
 
     t0 = time.time()
     dt = a.sim_speed / a.fps / max(1, a.substeps)
     st = 0.0
+    tf = None
     while st < a.preroll:                                                        # Start Frame / pre-roll
         cs = colliders_at(a, st, rng_par)
-        fluid.step(1 / 30, cs)
+        if int(st * 30) % 3 == 0:
+            tf = turb_force(st)
+        fluid.step(1 / 30, cs, force=tf)
         P2 = fluid.advect_particles(P2, 1 / 30, cs)
         st += 1 / 30
     print(f"  preroll {a.preroll:.1f} sim s in {time.time() - t0:.1f}s", file=sys.stderr)
@@ -191,8 +214,7 @@ def main(argv=None):
         x = (P2[:, 0] - 0.5) * a.span
         z = (0.5 - P2[:, 1]) * a.span
         f, ts = a.wave_freq, t * a.wave_speed
-        h = (perlin(x * f, z * f, np.full_like(x, ts)) * 1.0
-             + perlin(x * f * 2.3 + 5, z * f * 2.3, np.full_like(x, ts * 1.7)) * 0.35)
+        h = vslib.fbm(perlin, x * f, z * f, np.full_like(x, ts), a.wave_octaves, 2.17, 0.5)
         y = (h * a.wave + grp * a.lift + layer * rad_world * 1.4 + jit * rad_world * 0.3
              - 0.25 * a.wave)
         P = np.stack([x, y, z], 1).astype(np.float32)
@@ -207,7 +229,7 @@ def main(argv=None):
         vis = (depth > 0.12) & (xy[:, 0] > -60 * S) & (xy[:, 0] < (W + 60) * S) \
             & (xy[:, 1] > -60 * S) & (xy[:, 1] < (H + 60) * S)
         xy, depth, col = xy[vis], depth[vis], base[vis]
-        rpx = rad_world * cam.f * H * S / 2 / depth
+        rpx = rad_world * cam.f * H * S / 2 / depth * size_k[vis]
         focus = float(np.quantile(depth, a.focus))
         img = vslib.render_spheres_bokeh(xy, depth, rpx, col, W, H, S, focus=focus, aperture=ap,
                                          max_coc=a.max_coc * W / 1080.0, layers=a.dof_layers,
@@ -220,7 +242,9 @@ def main(argv=None):
             Image.fromarray(frame).save(out)
         for _ in range(max(1, a.substeps)):                                     # advance the FLIP sim
             cs = colliders_at(a, st, rng_par)
-            fluid.step(dt, cs)
+            if i % 3 == 0:
+                tf = turb_force(st)
+            fluid.step(dt, cs, force=tf)
             P2 = fluid.advect_particles(P2, dt, cs)
             st += dt
         if (i + 1) % 15 == 0:

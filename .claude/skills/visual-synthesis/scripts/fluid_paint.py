@@ -60,13 +60,15 @@ def parse_args(argv=None):
     p.add_argument("--warp-iter", type=int, default=4)
     p.add_argument("--warp-amp", type=float, default=0.55)
     p.add_argument("--warp-freq", type=float, default=2.2)
+    p.add_argument("--warp-octaves", type=int, default=4, help="harmonics in each warp pass")
+    p.add_argument("--warp-gain", type=float, default=0.5, help="harmonic gain (higher = rougher)")
     p.add_argument("--palette", default="maelstrom", choices=sorted(PALETTES))
     p.add_argument("--input", help="image/video used as the colour field instead of warped noise "
                    "(video stays live: the flow map looks the current frame up)")
     p.add_argument("--input-warp", type=float, default=0.25, help="pre-warp the --input with the noise (0 = none)")
     # 4-5 wind + fluid
-    p.add_argument("--grid", type=int, default=128, help="velocity grid resolution")
-    p.add_argument("--wind", type=float, default=0.5, help="upward wind speed under the mound (frames/s)")
+    p.add_argument("--grid", type=int, default=192, help="velocity grid resolution")
+    p.add_argument("--wind", type=float, default=0.35, help="upward wind speed under the mound (frames/s)")
     p.add_argument("--draft", type=float, default=0.35, help="wind above the mound, as a fraction of --wind")
     p.add_argument("--shear", type=float, default=0.7, help="how much the wind map also forces the fluid (eddies)")
     p.add_argument("--mound-height", type=float, default=0.35, help="height of the wind mound (fraction of frame)")
@@ -76,7 +78,7 @@ def parse_args(argv=None):
     p.add_argument("--turb-freq", type=float, default=3.0)
     p.add_argument("--vorticity", type=float, default=1.5)
     p.add_argument("--damping", type=float, default=0.6)
-    p.add_argument("--period", type=float, default=3.0, help="flow-map reset period (sim s): longer = more swirl, more stretch")
+    p.add_argument("--period", type=float, default=2.2, help="flow-map reset period (sim s): longer = more swirl, more stretch")
     p.add_argument("--sim-speed", type=float, default=0.6, help="sim seconds per real second")
     p.add_argument("--preroll", type=float, default=2.5, help="sim seconds before frame 1")
     # 6-8 relief + grade
@@ -135,11 +137,12 @@ class NoiseColor:
         f, z = a.warp_freq, np.full_like(u, t * 0.15)
         qx, qy = u * f, v * f
         for k in range(a.warp_iter):                                       # Warp 4x
-            dx = self.noise[2 * k](qx, qy, z + k * 3.1)
-            dy = self.noise[2 * k + 1](qx + 5.2, qy + 1.3, z + k * 1.7)
+            # each warp pass uses fBm (harmonics), not a single octave -> fine filaments inside big folds
+            dx = vslib.fbm(self.noise[2 * k], qx, qy, z + k * 3.1, a.warp_octaves, 2.1, a.warp_gain)
+            dy = vslib.fbm(self.noise[2 * k + 1], qx + 5.2, qy + 1.3, z + k * 1.7, a.warp_octaves, 2.1, a.warp_gain)
             qx, qy = qx + a.warp_amp * dx * f, qy + a.warp_amp * dy * f
-        n = self.noise[-1](qx, qy, z) + 0.5 * self.noise[-1](qx * 2.1, qy * 2.1, z + 9)
-        return np.clip(n * 0.75 + 0.5, 0, 1)
+        n = vslib.fbm(self.noise[-1], qx, qy, z, a.warp_octaves + 1, 2.2, 0.55)
+        return np.clip(n * 0.6 + 0.5, 0, 1)
 
     def color(self, t, rows=None):
         return vslib.ramp(self.warp(t, rows), PALETTES[self.a.palette])
@@ -159,9 +162,9 @@ def wind_map(a, X, Y, t):
     return fx, fy, top
 
 
-def curl_force(perlin, X, Y, t, freq, e=1e-2):
+def curl_force(perlin, X, Y, t, freq, e=1e-2, octaves=4):
     z = np.full_like(X, t * 0.4)
-    psi = lambda x, y: perlin(x * freq, y * freq, z)                    # noqa: E731
+    psi = lambda x, y: vslib.fbm(perlin, x * freq, y * freq, z, octaves, 2.1, 0.6)   # noqa: E731
     fx = (psi(X, Y + e) - psi(X, Y - e)) / (2 * e)
     fy = -(psi(X + e, Y) - psi(X - e, Y)) / (2 * e)
     return fx / freq, fy / freq
@@ -220,13 +223,17 @@ def main(argv=None):
     perlin = vslib.Perlin3(a.seed + 99)
     src = vslib.FrameSource(a.input, max(480, W // 2), a.fps) if a.input else None
 
+    warp_cache = []
+
     def input_tex(i):
         """--input as colour field, scaled to cover the frame, optionally pre-warped by the noise."""
         s_ = max(W / src.w, H / src.h)
         u = (px - W / 2) / (src.w * s_) + 0.5
         v = (py - H / 2) / (src.h * s_) + 0.5
         if a.input_warp > 0:
-            w_ = nc.warp(0.0) - 0.5
+            if not warp_cache:
+                warp_cache.append(nc.warp(0.0) - 0.5)                      # computed once, reused every frame
+            w_ = warp_cache[0]
             u, v = u + a.input_warp * w_ * 0.3, v + a.input_warp * np.roll(w_, H // 3, 0) * 0.3
         return src.sample(u, v, i).astype(np.float32)
 
@@ -235,7 +242,8 @@ def main(argv=None):
     # 4th channel: fine paint grain, advected with the colour so it stretches into streaks along the flow
     g = vslib.Perlin3(a.seed + 5)
     yy, xx = np.mgrid[0:H, 0:W].astype(np.float32) / W
-    grain = g(xx * 60, yy * 60, np.zeros_like(xx)) + 0.5 * g(xx * 140, yy * 140, np.ones_like(xx))
+    grain = vslib.fbm(g, xx * 40, yy * 40, np.zeros_like(xx), 4, 2.3, 0.6)           # 40..500 cycles/frame
+    grain += 0.25 * (np.random.default_rng(a.seed).random(grain.shape).astype(np.float32) - 0.5)  # pigment speckle
     grain = grain[..., None].astype(np.float32)
     tex = np.concatenate([tex, grain], -1)
     py, px = np.mgrid[0:H, 0:W].astype(np.float32)
@@ -261,9 +269,13 @@ def main(argv=None):
             out = out + w * bilinear(tex, mirror(c[..., 0], W), mirror(c[..., 1], H))
         return out
 
+    turb_cache = []
+
     def sim_step(dt, st):
         fx, fy, _ = wind_map(a, fluid.X, fluid.Y, st)
-        tx, ty = curl_force(perlin, fluid.X, fluid.Y, st, a.turb_freq)
+        if int(st * 30) % 2 == 0 or not turb_cache:                         # multi-octave force, every 2nd step
+            turb_cache[:] = curl_force(perlin, fluid.X, fluid.Y, st, a.turb_freq)
+        tx, ty = turb_cache
         # the fluid holds the swirling part (eddies shed by wind shear + curl-noise turbulence);
         # the wind map itself moves the paint directly (inflow at the bottom, outflow at the top)
         fluid.step(dt, force=(a.shear * fx + a.turbulence * tx, a.shear * fy + a.turbulence * ty),

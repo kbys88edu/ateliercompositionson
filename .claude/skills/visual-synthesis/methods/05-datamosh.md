@@ -22,3 +22,6 @@ Debug (the reference's "first example", `col += mot`): `--show-flow`.
 - Classic transition mosh: cut between two shots and put the only I-frame before the cut (`--mosh-at 0`): shot 1's pixels move with shot 2's motion.
 - Big chunky blocks: `--block 32 --refresh 0.01`. Liquid smear: `--block 4 --refresh 0`.
 - Needs footage with motion; a static shot produces no vectors.
+
+## Multi-scale blocks
+`--multiscale 0.6`: like a real encoder, regions use half-size, normal or double-size blocks (partition re-drawn every ~0.5 s), so coarse smears and fine shredding mix. `--jitter 0.6` adds per-block sub-pixel noise. `--multiscale 0` = the old uniform grid.

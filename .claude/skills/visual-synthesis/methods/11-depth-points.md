@@ -24,3 +24,6 @@ The tutorial uses one image + a depth map made elsewhere. Any monocular depth es
 - More dissolve: `--scatter 0.12 --scatter-dist 1`.
 - Colour photo instead of mono: `--color image`.
 - ~1 s/frame at 540×676 (≈130k points × ssaa 2).
+
+## Detail
+- Grid 1000 points across, log-normal grain brightness, all noise layers have 3 harmonics (`vslib.fine_noise`), plus a micro-shiver layer (high frequency, half the base amplitude) on every point.

@@ -20,3 +20,6 @@ Script: `scripts/glossy_surface.py`
 - `--quality 1` = fast preview (dotted surfels); `--quality 2` = clean final (≈3× slower).
 - Reflection = studio env (overhead softbox, cool strip left, warm strip right); change colour of the key with `--tint`.
 - Wilder: `--twist 35`; tighter fins: `--cycles-z 24`; calmer: `--copies 6`.
+
+## Micro relief
+`--micro 0.025 --micro-freq 40`: 5-octave noise on the normals (and a tiny ripple along them) -> hammered / brushed metal sparkle in the reflections. Above ~0.05 it turns into blotchy camouflage; keep it subtle.

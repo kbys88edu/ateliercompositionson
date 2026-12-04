@@ -71,6 +71,19 @@ Workflow that keeps cost down:
 2. Then a short low-res clip (`--size 540x675 --seconds 2`), then the final.
 3. Keep renders and scratch in the scratchpad; put only deliverables the user asked for in the project.
 
+## Detail pass — what separates a pro render from "only the big flow"
+
+A first port usually gets the large motion right and looks amateur: one noise scale, identical instances, too few points. Before calling a render done, check all four:
+
+| Layer | Do | Where it already exists |
+|---|---|---|
+| Harmonics | every noise/flow is fBm, 4–6 octaves (lacunarity ~2.1, gain 0.5–0.6): big shapes carry small detail | `vslib.fine_noise(octaves=)`, `vslib.fbm`, `CurlField(octaves=)`; 09 `--turbulence --wave-octaves`, 10 `--warp-octaves`, 12 `--mottle` |
+| Per-instance randomness | no two elements alike: log-normal size/brightness, hue jitter, per-element phase, sway with 2–3 harmonics | 09 `--size-var`, 11 log-normal grain, 03 3-harmonic sway, 12 wells with 3 path harmonics + `--micro` vesicles |
+| Multi-scale structure | small copies of the main feature between the big ones; secondary rings/edges | 12 vesicles + `--halo` membrane, 05 `--multiscale` block partition, 04 `--micro` relief |
+| Density & resolution | final at 1080×1350, enough elements that single dots never read (≥ 3–8 per pixel for grain, 200k–1M particles) | defaults raised: 01 360k pts, 02 250k, 06 220k, 07 900k, 08 260k, 09 ~200k spheres, 11 grid 1000, 12 8/px |
+
+Plus micro motion: a high-frequency, low-amplitude layer on everything (11 "micro shiver", 01 harmonics on the wave) so nothing sits frozen between the big moves. Judge detail on a full-resolution still crop, not on a thumbnail.
+
 ## Step 4 — porting a new tutorial (TD, Houdini, Unity, Shadertoy …)
 
 When the user sends another tutorial, add it as a new method the same way:

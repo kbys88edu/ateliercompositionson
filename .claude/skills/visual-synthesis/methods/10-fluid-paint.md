@@ -26,3 +26,8 @@ A closed box with an upward force only recirculates into big round vortices. The
 - More vertical streaks, less swirl: `--turbulence 0.2 --shear 0.3 --wind 0.7`. Wilder: `--turbulence 1 --vorticity 3`.
 - Thicker paint: `--bump 10 --grain 0.1`. Flatter, watercolour: `--bump 2 --grain 0`.
 - ~0.8 s/frame at 432×540, ~3 s/frame at 1080×1350.
+
+## Detail flags
+- `--warp-octaves 4 --warp-gain 0.5`: every warp pass is fBm -> fine veins inside the big folds (the difference between "marble" and "blobs").
+- Turbulence force is 4-octave curl noise; grid 192.
+- Grain: 4-octave fBm (40–500 cycles across the frame) + pigment speckle, advected with the paint, read by the normal map.

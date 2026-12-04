@@ -54,6 +54,8 @@ def parse_args(argv=None):
     p.add_argument("--copy-rot", type=float, default=7, help="Rotate Z per copy (deg)")
     p.add_argument("--copy-scale", type=float, default=1.15)
     p.add_argument("--roughness", type=float, default=0.013)
+    p.add_argument("--micro", type=float, default=0.025, help="micro surface relief (normal noise, 5 octaves)")
+    p.add_argument("--micro-freq", type=float, default=40.0)
     p.add_argument("--metal", type=float, default=0.35, help="Fresnel F0 (0.04 plastic .. 0.9 chrome)")
     p.add_argument("--base", default="0.01,0.012,0.015", help="diffuse base colour")
     p.add_argument("--tint", default="1,1,1", help="key light tint")
@@ -133,6 +135,11 @@ def main(argv=None):
     P0 = base_surface(a)
     n0, sp0 = normals_and_spacing(P0)
     P0 = P0.reshape(-1, 3)
+    if a.micro > 0:                     # hammered-metal micro relief: multi-octave noise on normals + tiny ripple
+        mn = vslib.fine_noise(P0, 0.0, a.micro_freq, 0.0, seed=21, octaves=5, gain=0.6)
+        P0 = P0 + n0 * (mn[:, :1] * a.micro * 0.02)
+        n0 = n0 + mn * a.micro
+        n0 /= np.linalg.norm(n0, axis=1, keepdims=True)
     copies = [(rot("z", a.copy_rot * c), a.copy_scale ** c) for c in range(a.copies)]
     extent = float(np.abs(P0).max())
     want_video = out.suffix.lower() in vslib.VIDEO_EXT

@@ -41,3 +41,9 @@ TD has no FLIP solver. Build the fluid in TOPs and advect points with it:
 - Bigger bokeh: `--aperture 80 --max-coc 80`; sharper overall: `--aperture 20`.
 - Houdini-viewport look (orange/black, no DOF): `--palette ember --aperture 0 --pitch 60`.
 - ~1.3 s/frame at 540×676 (113k spheres); ~4–5 s/frame at 1080×1350.
+
+## Detail flags
+- `--turbulence 0.8 --turb-octaves 4`: multi-octave curl-noise force inside the fluid -> fine filaments of the other colour inside each region, not just big blobs.
+- `--wave-octaves 5`: harmonics in the sheet height (small ripples on the big rolls).
+- `--size-var 0.25`: log-normal sphere radii; plus per-sphere brightness and hue jitter.
+- Defaults: separation 0.0032 (~200k spheres), grid up to 200, focus 0.5 / aperture 34 so the in-focus band shows the fine marbling.

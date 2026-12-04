@@ -47,10 +47,14 @@ def parse_args(argv=None):
     p.add_argument("--size", default="1080x1350")
     p.add_argument("--seconds", type=float, default=8)
     p.add_argument("--fps", type=float, default=30)
-    p.add_argument("--density", type=float, default=5.0, help="grains per output pixel")
+    p.add_argument("--density", type=float, default=8.0, help="grains per output pixel")
     p.add_argument("--wells", type=int, default=12, help="number of gravity wells (cells)")
     p.add_argument("--radius", type=float, default=0.06, help="mean void radius (fraction of frame width)")
     p.add_argument("--radius-var", type=float, default=0.5, help="random spread of radii")
+    p.add_argument("--micro", type=int, default=60, help="small satellite wells (vesicles)")
+    p.add_argument("--micro-size", type=float, default=0.22, help="vesicle radius relative to --radius")
+    p.add_argument("--halo", type=float, default=0.5, help="outer membrane ring strength")
+    p.add_argument("--mottle", type=float, default=0.35, help="multi-octave cloudy brightness of the plate")
     p.add_argument("--rim", type=float, default=1.0, help="rim sharpness: higher = thinner, denser rim (>1.2 folds into a hard line)")
     p.add_argument("--softness", type=float, default=0.45, help="spread of the per-grain push (soft halo vs hard disc)")
     p.add_argument("--leak", type=float, default=0.1, help="fraction of grains that stay inside the voids")
@@ -73,27 +77,40 @@ def parse_args(argv=None):
 
 
 class Wells:
+    """Main wells (cells) + many small satellite wells (vesicles). Paths are sums of 3 sine harmonics each,
+    so motion has slow drift AND small jitter, not one smooth orbit."""
+
     def __init__(self, a, rng, aspect):
-        k = a.wells
+        k, m = a.wells, a.micro
         self.a, self.aspect = a, aspect
         spread = (1 - a.cluster) * 0.45 + 0.12
-        self.c0 = np.stack([0.5 + rng.normal(0, spread, k), (0.5 + rng.normal(0, spread, k)) * aspect], 1)
+        c_main = np.stack([0.5 + rng.normal(0, spread, k), (0.5 + rng.normal(0, spread, k)) * aspect], 1)
         if k == 1:
-            self.c0[:] = (0.5, 0.5 * aspect)
-        self.r0 = a.radius * np.exp(rng.normal(0, a.radius_var, k))
-        self.ph = rng.uniform(0, 6.283, (k, 3))
-        self.fr = rng.uniform(0.5, 1.5, (k, 3))
+            c_main[:] = (0.5, 0.5 * aspect)
+        c_micro = np.stack([rng.uniform(-0.05, 1.05, m), rng.uniform(-0.05, 1.05, m) * aspect], 1)
+        self.c0 = np.concatenate([c_main, c_micro]).reshape(-1, 2)
+        self.r0 = np.concatenate([a.radius * np.exp(rng.normal(0, a.radius_var, k)),
+                                  a.radius * a.micro_size * np.exp(rng.normal(0, 0.4, m))])
+        self.speed = np.concatenate([np.ones(k), np.full(m, 2.5)])          # vesicles wander faster
+        n = k + m
+        self.ph = rng.uniform(0, 6.283, (n, 3, 3))
+        self.fr = rng.uniform(0.5, 1.5, (n, 3, 3)) * np.array([1.0, 2.7, 6.9])[None, None, :]
+        self.amp = np.array([1.0, 0.35, 0.12])
 
     def at(self, t):
         a = self.a
-        d = a.drift / 0.6
-        c = self.c0 + d * np.stack([np.sin(t * 0.6 * self.fr[:, 0] + self.ph[:, 0]),
-                                    np.sin(t * 0.6 * self.fr[:, 1] + self.ph[:, 1])], 1) * 0.6
-        r = self.r0 * (1 + a.breathe * np.sin(6.283 * a.lfo * t * self.fr[:, 2] + self.ph[:, 2]))
+        d = a.drift / 0.6 * 0.6
+        off = np.zeros_like(self.c0)
+        for h in range(3):                                                   # 3 harmonics per axis
+            for ax in range(2):
+                off[:, ax] += self.amp[h] * np.sin(t * 0.6 * self.speed * self.fr[:, ax, h] + self.ph[:, ax, h])
+        c = self.c0 + d * off / (self.speed[:, None] ** 0.5)
+        lfo = sum(self.amp[h] * np.sin(6.283 * a.lfo * t * self.fr[:, 2, h] + self.ph[:, 2, h]) for h in range(3))
+        r = self.r0 * (1 + a.breathe * lfo / 1.47)
         return c, r
 
 
-def displace(P, centers, radii, rim, scale):
+def displace(P, centers, radii, rim, scale, halo=0.0):
     """Gravity push: r -> r + s * R * exp(-(r/R)^2 * rim). Points near the centre are thrown to ~R and pile up
     into a rim (density spikes there), points far away barely move. Applied well by well. Returns P, sag.
     s = per-grain push scale: its spread blurs the rim, grains with small s stay inside -> fuzzy dark core."""
@@ -105,6 +122,8 @@ def displace(P, centers, radii, rim, scale):
         near = r < R * 3.5
         rn = r[near]
         push = scale[near] * R * np.exp(-(rn / R) ** 2 * rim)
+        if halo > 0:                                                         # outer membrane: 2nd, softer ring
+            push += halo * scale[near] * R * 0.5 * np.exp(-((rn - 1.6 * R) / (0.35 * R)) ** 2)
         Q[near] += d[near] / rn[:, None] * push[:, None]
         sag[near] += np.exp(-(rn / (R * 1.6)) ** 2)
     return Q, sag
@@ -120,6 +139,10 @@ def main(argv=None):
     # rest positions slightly beyond the frame so pushed grains never leave holes at the borders
     P0 = np.stack([rng.uniform(-0.08, 1.08, n), rng.uniform(-0.08, 1.08, n) * aspect], 1).astype(np.float32)
     bright = np.clip(1 + rng.normal(0, a.grain, n), 0.05, None).astype(np.float32)
+    if a.mottle > 0:                       # microscope mottling: multi-octave cloudiness carried by each grain
+        pm = vslib.Perlin3(a.seed + 3)
+        mot = vslib.fbm(pm, P0[:, 0] * 5, P0[:, 1] * 5, np.zeros(n, np.float32), 6, 2.2, 0.6)
+        bright *= np.clip(1 + a.mottle * mot, 0.1, None).astype(np.float32)
     push_scale = rng.uniform(1 - a.softness, 1 + 0.3 * a.softness, n).astype(np.float32)
     push_scale[rng.random(n) < a.leak] *= 0.3                                        # grains left inside the void
     wells = Wells(a, rng, aspect)
@@ -135,7 +158,7 @@ def main(argv=None):
     for i in range(total):
         t = i / a.fps
         c, r = wells.at(t)
-        P, sag = displace(P0, c, r, a.rim, push_scale)
+        P, sag = displace(P0, c, r, a.rim, push_scale, a.halo)
         px = P[:, 0] * W + rng.normal(0, a.shimmer, n)
         py = P[:, 1] / aspect * H + rng.normal(0, a.shimmer, n)
         ok = (px >= 0) & (px < W) & (py >= 0) & (py < H)

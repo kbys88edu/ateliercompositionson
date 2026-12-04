@@ -51,7 +51,7 @@ def parse_args(argv=None):
     p.add_argument("--size", default="1080x1350")
     p.add_argument("--seconds", type=float, default=8)
     p.add_argument("--fps", type=float, default=30)
-    p.add_argument("--grid", type=int, default=720, help="points across (rows follow the image aspect)")
+    p.add_argument("--grid", type=int, default=1000, help="points across (rows follow the image aspect)")
     # depth handling
     p.add_argument("--invert-depth", action="store_true", help="depth map is black = near")
     p.add_argument("--depth-black", type=float, default=0.0, help="Level: black point")
@@ -132,7 +132,7 @@ def main(argv=None):
     # per-pixel randoms, fixed for the whole clip so layers stay coherent when the source is a video
     jit = rng.uniform(-1, 1, (gh, gw, 2)).astype(np.float32) / gh
     rnd = rng.random((gh, gw))
-    brt = rng.uniform(0.6, 1.3, (gh, gw)).astype(np.float32)
+    brt = np.exp(rng.normal(0, 0.35, (gh, gw))).astype(np.float32)          # log-normal grain brightness
     spd = rng.uniform(0.3, 1.0, (gh, gw)).astype(np.float32)
     phs = rng.random((gh, gw)).astype(np.float32)
 
@@ -189,6 +189,8 @@ def main(argv=None):
         # layer 1: everything, noise amp rises with the kick (Noise POP amplitude <- Math <- Lag <- kick)
         nz = vslib.fine_noise(P0, t, a.noise_freq, 1.2, seed=a.seed)
         P = P0 + nz * (a.noise + a.kick_gain * kick) * np.array([1, 1, 0.6], np.float32)
+        # micro shiver on everything: high-frequency, low-amplitude harmonics (grain never sits still)
+        P += vslib.fine_noise(P0 * 3.1, t * 2.3, a.noise_freq * 5, 3.0, seed=a.seed + 9, octaves=2) * a.noise * 0.5
         # layer 2: dust, a stronger, finer noise on the snare
         nz2 = vslib.fine_noise(P0[dust] * 2.3, t * 1.7, a.noise_freq * 1.8, 2.0, seed=a.seed + 1)
         P[dust] += nz2 * (a.noise * 2 + a.dust_gain * snare)

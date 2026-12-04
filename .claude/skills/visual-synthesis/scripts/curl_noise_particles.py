@@ -40,14 +40,14 @@ def parse_args(argv=None):
     p.add_argument("--size", default="1080x1350")
     p.add_argument("--seconds", type=float, default=6)
     p.add_argument("--fps", type=float, default=30)
-    p.add_argument("--points", type=int, default=120000, help="approx particle count")
+    p.add_argument("--points", type=int, default=250000, help="approx particle count")
     p.add_argument("--seed-shape", default="image", choices=["image", "sphere", "cube"],
                    help="image = grid from texture (Method 01); sphere/cube = volume, white or textured")
     # field
     p.add_argument("--field", default="curl", choices=["curl", "gradient"], help="gradient = the 'wrong' field (div != 0)")
     p.add_argument("--noise", default="sines", choices=["sines", "perlin"], help="sines: analytic+fast, perlin: organic+slower")
     p.add_argument("--scale", type=float, default=1.6, help="noise frequency (higher = smaller eddies)")
-    p.add_argument("--octaves", type=int, default=3)
+    p.add_argument("--octaves", type=int, default=4)
     p.add_argument("--speed", type=float, default=0.22, help="units per second (plane spans 2 units)")
     p.add_argument("--evolve", type=float, default=0.15, help="how fast the field itself changes over time")
     p.add_argument("--substeps", type=int, default=1)

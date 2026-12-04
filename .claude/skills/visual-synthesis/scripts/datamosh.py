@@ -46,12 +46,15 @@ def parse_args(argv=None):
     p.add_argument("--width", type=int, default=0, help="processing/output width (0 = source, max 1080)")
     p.add_argument("--max-seconds", type=float, default=0)
     p.add_argument("--block", type=int, default=16, help="macroblock size in px (step 5)")
+    p.add_argument("--multiscale", type=float, default=0.6,
+                   help="0..1 share of regions split into half-size blocks or merged into 2x blocks "
+                        "(codec-like partition, changes every ~0.5 s) - mixes coarse and fine smear")
     p.add_argument("--gain", type=float, default=1.0, help="motion vector multiplier")
     p.add_argument("--amount", type=float, default=1.0, help="blend clean->moshed (step 4)")
     p.add_argument("--refresh", type=float, default=0.004, help="per-block chance per frame to show clean pixels (step 6)")
     p.add_argument("--still-refresh", type=float, default=0.0,
                    help="blocks with |motion| < this (px) take the clean frame (keeps static areas sharp)")
-    p.add_argument("--jitter", type=float, default=0.0, help="per-block random extra displacement in px (step 6)")
+    p.add_argument("--jitter", type=float, default=0.6, help="per-block random extra displacement in px (step 6)")
     p.add_argument("--iframe-every", type=float, default=0, help="seconds between I-frame resets (0 = only first frame)")
     p.add_argument("--mosh-at", default="", help="comma list of seconds where a clean I-frame is inserted")
     p.add_argument("--keep-audio", action="store_true")
@@ -155,13 +158,26 @@ def main(argv=None):
             mot = optical_flow(prev, cur, a.block, a.fallback) * a.gain                # 1
             mb = block_average(mot, a.block)                                               # 5
             by, bx = mb.shape[:2]
-            if a.jitter:                                                                   # 6
-                mb = mb + rng.normal(0, a.jitter, mb.shape).astype(np.float32)
+            if a.multiscale > 0:                     # variable block partition, like a real encoder
+                fine = upsample_blocks(block_average(mot, max(2, a.block // 2)), max(2, a.block // 2), H, W)
+                coarse = upsample_blocks(block_average(mot, a.block * 2), a.block * 2, H, W)
+                bb = a.block * 2
+                prng = np.random.default_rng(a.seed * 7919 + i // int(max(1, fps / 2)))
+                part = prng.random(((H + bb - 1) // bb, (W + bb - 1) // bb))
+                part = np.repeat(np.repeat(part, bb, 0), bb, 1)[:H, :W, None]
+                mid = upsample_blocks(mb, a.block, H, W)
+                lo, hi = a.multiscale / 2, 1 - a.multiscale / 2
+                mot_px = np.where(part < lo, fine, np.where(part > hi, coarse, mid))
+            else:
+                mot_px = None
             if a.show_flow:
                 out = np.clip(cur + np.abs(upsample_blocks(mb, a.block, H, W)).mean(-1, keepdims=True) * 0.05
                               * np.array([1, 0.3, 0.8], np.float32), 0, 1)
             else:
-                moshed = warp(feedback, upsample_blocks(mb, a.block, H, W))                # 2 + 3
+                disp = mot_px if mot_px is not None else upsample_blocks(mb, a.block, H, W)
+                if a.jitter:
+                    disp = disp + upsample_blocks(rng.normal(0, a.jitter, mb.shape).astype(np.float32), a.block, H, W)
+                moshed = warp(feedback, disp)                                              # 2 + 3
                 clean = rng.random((by, bx)) < a.refresh                                   # 6
                 if a.still_refresh > 0:
                     clean |= np.hypot(mb[..., 0], mb[..., 1]) < a.still_refresh
