@@ -25,3 +25,6 @@ Released particles accelerate as they catch the wind (each with its own drag), f
 - Blow sideways: `--wind 0.4,0.05,-0.1`; rise like smoke (default): `--wind 0.16,0.2,-0.22`.
 - Slower, more readable sweep: `--sweep-time 6`; cleaner edge: `--edge-jitter 0.01`.
 - Still image shows the moment the sweep is 45 % across.
+
+## Photo / footage frame instead of text
+`--input frame.png --color image --points 500000`: every pixel becomes a particle that keeps its colour (linearised, so the additive pile-up doesn't blow out). Without `--color image` a photo turns into grey grain.

@@ -117,15 +117,16 @@ def displace(P, centers, radii, rim, scale, halo=0.0):
     Q = P.copy()
     sag = np.zeros(len(P), np.float32)
     for (cx, cy), R in zip(centers, radii):
-        d = Q - np.array([cx, cy], np.float32)
+        idx = np.arange(len(P))
+        d = Q[idx] - np.array([cx, cy], np.float32)
         r = np.sqrt((d * d).sum(1)) + 1e-6
         near = r < R * 3.5
-        rn = r[near]
-        push = scale[near] * R * np.exp(-(rn / R) ** 2 * rim)
+        idx, d, rn = idx[near], d[near], r[near]
+        push = scale[idx] * R * np.exp(-(rn / R) ** 2 * rim)
         if halo > 0:                                                         # outer membrane: 2nd, softer ring
-            push += halo * scale[near] * R * 0.5 * np.exp(-((rn - 1.6 * R) / (0.35 * R)) ** 2)
-        Q[near] += d[near] / rn[:, None] * push[:, None]
-        sag[near] += np.exp(-(rn / (R * 1.6)) ** 2)
+            push += halo * scale[idx] * R * 0.5 * np.exp(-((rn - 1.6 * R) / (0.35 * R)) ** 2)
+        Q[idx] += d / rn[:, None] * push[:, None]
+        sag[idx] += np.exp(-(rn / (R * 1.6)) ** 2)
     return Q, sag
 
 
@@ -146,6 +147,24 @@ def main(argv=None):
     push_scale = rng.uniform(1 - a.softness, 1 + 0.3 * a.softness, n).astype(np.float32)
     push_scale[rng.random(n) < a.leak] *= 0.3                                        # grains left inside the void
     wells = Wells(a, rng, aspect)
+    # displacement field on a grid (half output res), warped well by well, then interpolated per grain:
+    # 11.6M grains x 72 wells directly = 30 s/frame; field + interpolation ~1-2 s, same look.
+    gx_n, gy_n = max(64, W // 2), max(64, H // 2)
+    gx = np.linspace(-0.08, 1.08, gx_n, dtype=np.float32)
+    gy = np.linspace(-0.08, 1.08, gy_n, dtype=np.float32) * aspect
+    GX, GY = np.meshgrid(gx, gy)
+    G0 = np.stack([GX.ravel(), GY.ravel()], 1)
+    ones = np.ones(len(G0), np.float32)
+    fx_ = (P0[:, 0] + 0.08) / 1.16 * (gx_n - 1)
+    fy_ = (P0[:, 1] / aspect + 0.08) / 1.16 * (gy_n - 1)
+
+    def interp(F):
+        """Bilinear lookup of a (gy_n, gx_n, C) field at every grain's rest position."""
+        x = np.clip(fx_, 0, gx_n - 1.001)
+        y = np.clip(fy_, 0, gy_n - 1.001)
+        i, j = x.astype(np.int64), y.astype(np.int64)
+        u, v = (x - i)[:, None], (y - j)[:, None]
+        return ((F[j, i] * (1 - u) + F[j, i + 1] * u) * (1 - v) + (F[j + 1, i] * (1 - u) + F[j + 1, i + 1] * u) * v)
     yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
     light = 1 - a.light * np.clip((1 - xx / W) * 0.8 + (yy / H) * 0.4 - 0.2, 0, 1)   # plate lit from top-right
     want_video = out.suffix.lower() in vslib.VIDEO_EXT
@@ -158,7 +177,11 @@ def main(argv=None):
     for i in range(total):
         t = i / a.fps
         c, r = wells.at(t)
-        P, sag = displace(P0, c, r, a.rim, push_scale, a.halo)
+        Gq, gsag = displace(G0, c, r, a.rim, ones, a.halo)
+        F = np.concatenate([Gq - G0, gsag[:, None]], 1).reshape(gy_n, gx_n, 3)
+        Fi = interp(F)
+        P = P0 + Fi[:, :2] * push_scale[:, None]                      # per-grain push scale: soft halo, leaks
+        sag = Fi[:, 2]
         px = P[:, 0] * W + rng.normal(0, a.shimmer, n)
         py = P[:, 1] / aspect * H + rng.normal(0, a.shimmer, n)
         ok = (px >= 0) & (px < W) & (py >= 0) & (py < H)

@@ -19,7 +19,7 @@ Script: `scripts/gravity_cells.py` · Source: sarv.vj "gravité" (TD screenshots
 
 ## Tuning
 - Single big cell (close-up): `--wells 1 --radius 0.22`. Colony: `--wells 20 --cluster 0.9 --radius 0.04`.
-- Fast, ~0.05–0.1 s/frame at 540×676.
+- Speed: the push is evaluated on a half-resolution displacement grid (wells applied in sequence), then interpolated to every grain and scaled by its own push factor. Brute force over 11.6M grains × 72 wells was 30 s/frame at 1080×1350; the field version is ~1 s/still at 540×676, ~3–5 s/frame at 1080×1350.
 
 ## Detail flags
 - `--micro 60 --micro-size 0.22`: small vesicle wells between the cells, wandering faster.

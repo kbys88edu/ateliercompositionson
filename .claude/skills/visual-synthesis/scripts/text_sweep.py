@@ -81,7 +81,7 @@ def parse_args(argv=None):
     p.add_argument("--look", default="soft", choices=["soft", "crisp"], help="soft sprites+bloom or crisp boxes")
     p.add_argument("--streak", type=int, default=3)
     p.add_argument("--exposure", type=float, default=1.2)
-    p.add_argument("--color", default="1,1,1")
+    p.add_argument("--color", default="1,1,1", help="r,g,b, or 'image' to keep the --input picture's colours")
     p.add_argument("--bg", default="0,0,0")
     p.add_argument("--yaw", type=float, default=-22)
     p.add_argument("--pitch", type=float, default=8)
@@ -135,7 +135,7 @@ def to_points(lum, n_max, threshold, rng):
     x = ((xs + jit[:, 0]) - w / 2) * s
     y = (h / 2 - (ys + jit[:, 1])) * s
     pos = np.stack([x, y, np.zeros_like(x)], 1).astype(np.float32)
-    return pos, lum[ys, xs].astype(np.float32)
+    return pos, lum[ys, xs].astype(np.float32), (ys, xs)
 
 
 def main(argv=None):
@@ -144,11 +144,13 @@ def main(argv=None):
     W, H = parse_wh(a.size)
     S = max(1, a.ssaa)
     rng = np.random.default_rng(a.seed)
+    rgb = None
     if a.input:
-        lum = vslib.luminance(vslib.read_image(a.input)[..., :3])
+        rgb = vslib.read_image(a.input)[..., :3]
+        lum = vslib.luminance(rgb)
     else:
         lum = text_image(a.text, a.font, 900, int(900 * H / W))
-    P0, bright = to_points(lum, a.points, a.threshold, rng)
+    P0, bright, (ys, xs) = to_points(lum, a.points, a.threshold, rng)
     n = len(P0)
     P0[:, 2] = (rng.random(n).astype(np.float32) - 0.5) * a.depth          # extrude: letters have thickness
 
@@ -161,7 +163,11 @@ def main(argv=None):
     wind = np.array([float(x) for x in a.wind.split(",")], np.float32)
     field = vslib.CurlField("sines", scale=1.0 / a.period * 2.5, octaves=4, seed=a.seed, evolve=1.2)
     personal = rng.uniform(0.6, 1.4, (n, 1)).astype(np.float32)   # each particle catches the wind differently
-    base_col = np.array([float(x) for x in a.color.split(",")], np.float32)
+    if a.color == "image" and rgb is not None:            # keep the picture's colours per particle
+        pcol = (rgb[ys, xs] ** 1.8 * 0.55).astype(np.float32)        # linearised: additive piles up
+    else:
+        base_col = np.array([float(x) for x in (a.color if a.color != "image" else "1,1,1").split(",")], np.float32)
+        pcol = base_col * bright[:, None]
     bg = [float(x) for x in a.bg.split(",")]
 
     def gust(t):
@@ -198,7 +204,7 @@ def main(argv=None):
         cam = vslib.Camera(W * S, H * S, a.fov, dist, a.yaw + (k - 0.5) * a.orbit, a.pitch)
         if a.look == "crisp":
             P, fade = positions(t)
-            col = np.concatenate([base_col * bright[:, None], fade[:, None]], 1)
+            col = np.concatenate([pcol, fade[:, None]], 1)
             keep = fade > 0.02
             xy, depth = cam.project(P[keep])
             img = vslib.splat_points(xy, depth, col[keep], W * S, H * S, mode="opaque",
@@ -212,7 +218,7 @@ def main(argv=None):
             for j in range(ns):                                               # motion streaks
                 tj = t - j / max(1, ns) * 0.6 / a.fps
                 P, fade = positions(tj)
-                col = base_col * (bright * fade)[:, None]
+                col = pcol * fade[:, None]
                 if hits is None:
                     hits = vslib.mean_hits(cam.project(P0)[0], W * S, H * S)  # exposure from the intact text
                 im = vslib.render_particles_3d(P, col, cam, W, H, S, focus=focus, dof=a.dof, fog=a.fog,
