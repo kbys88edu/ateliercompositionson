@@ -19,6 +19,7 @@ rebuild anywhere. To render the same set from your own material:
 | `10-fluid-paint.mp4` | Maelstrom: warped-noise paint blown by a wind map, normal-mapped | `fluid_paint.py` |
 | `11-depth-points.mp4` | procedural figure + depth → point cloud, noise layers on a synthetic beat | `depth_points.py` |
 | `12-gravity-cells.mp4` | grain field, gravity wells open drifting cells | `gravity_cells.py` |
+| `13-video-to-3d.mp4` | procedural test image → depth → 3D fly-through with grid floor, frustum, HUD, SFX | `video_to_3d.py --input img.png --grid 480` |
 
 Each `.jpg` is the middle frame (poster). Before promising a look to someone, open the matching sample:
 it shows what the defaults produce.

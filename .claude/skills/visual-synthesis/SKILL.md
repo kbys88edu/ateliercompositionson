@@ -17,7 +17,7 @@ Check these in order; the first match wins.
 | An attached machine has TouchDesigner (`TouchDesigner.exe` / `/Applications/TouchDesigner.app`) **and** the job is heavy: > 1M points per frame, PBR/raytraced look, > 30 s at 1080p, or the user wants a `.toe` to keep tweaking | **TouchDesigner** (see `td/README.md`) |
 | Anything else — offline render of a still or a short clip, cloud session, no machine attached, TD not installed | **Code only** with `scripts/` (this is the default) |
 
-Code-only render cost on a 4-core cloud CPU (measured, 720×900 unless noted): texture points 0.7 s/still · grass 2–3 s/frame · glossy 6–18 s/frame · curl particles ~0.4 s/frame · datamosh ~15 fps · point-cloud lines ~6 fps · wavy sheets ~3 s/frame · text sweep ~1 s/frame · FLIP marble 1.3 s/frame (540×676) · fluid paint 0.4 s/frame (540×676) · depth points ~1 s/frame · gravity cells ~0.1–1 s/frame. For a 1080×1350, 6 s reel expect 1–30 min. If an estimate exceeds ~30 min, either lower `--ssaa`/`--quality`/size for a preview first, or switch to the TD route when a machine has it.
+Code-only render cost on a 4-core cloud CPU (measured, 720×900 unless noted): texture points 0.7 s/still · grass 2–3 s/frame · glossy 6–18 s/frame · curl particles ~0.4 s/frame · datamosh ~15 fps · point-cloud lines ~6 fps · wavy sheets ~3 s/frame · text sweep ~1 s/frame · FLIP marble 1.3 s/frame (540×676) · fluid paint 0.4 s/frame (540×676) · depth points ~1 s/frame · gravity cells ~0.1–1 s/frame · video to 3D ~3 s/frame at 1080×1350 + 0.4 s/frame depth (needs `pip install onnxruntime`; the Depth Anything model, ~100 MB, downloads from github.com on first use). For a 1080×1350, 6 s reel expect 1–30 min. If an estimate exceeds ~30 min, either lower `--ssaa`/`--quality`/size for a preview first, or switch to the TD route when a machine has it.
 
 To check for TD on an attached machine, run the check there (`_host`), never in this container: Windows `where /r "C:\Program Files\Derivative" TouchDesigner.exe`, macOS `ls /Applications | grep -i touchdesigner`.
 
@@ -37,12 +37,13 @@ To check for TD on an attached machine, run the check there (`_host`), never in 
 | Oil-paint / marbled-stone fluid blown by a wind map, with relief shading | 10 Maelstrom paint | `fluid_paint.py` | UV → Displace ×4 → Ramp → wind map → fluid (Feedback + Displace) → Normal Map → Phong → grade |
 | One image + depth map → 3D point figure that breathes / frays to the beat | 11 Depth points (audio) | `depth_points.py` | Level → Threshold → TOP to POP → Noise ← Audio Analysis (kick/snare) → Delete layers → Bloom |
 | Grainy microscope "matter": gravity wells open cells with dense rims | 12 Gravity cells | `gravity_cells.py` | Attribute POP → (Keyboard/LFO → Math) → radial push → Lookup + Ramp → Phong point sprites |
+| Turn a video/photo itself into 3D: per-frame AI depth → solved camera → fly-through over a grid floor, cyber HUD + SFX on events | 13 Video to 3D | `video_to_3d.py` | Depth Anything (TOP) → TOP to POP → Point Transform → Camera COMP keyframes + Grid SOP → HUD TOPs · Blender: point cloud + camera |
 
 Watch `samples/NN-*.mp4` (poster: `.jpg`) to see what each method's defaults look like before choosing; `samples/README.md` lists the command for each. Regenerate all with `bash scripts/make_samples.sh`.
 
 Read `methods/NN-*.md` for the method you use: it has the TD (or Houdini) network with the tutorial's parameter values, the code flag for each, and tuning notes. Methods chain: 01's colours seed 02's particles; any output can go through 05.
 
-**User footage as material:** every script takes `--input image|video` (01, 02, 05, 06, 08, 11 natively; 03 grass colours, 04 chrome reflects it, 07 ribbon colours, 09 the picture gets marbled, 10 it becomes the paint, 12 the grains reveal it). Video stays live where it can (03, 04, 07, 10, 11, 12 read frame *i* for output frame *i*) via `vslib.FrameSource`, which also applies phone rotation metadata. For a portrait reel from landscape footage, crop once first (`ffmpeg -i in.mp4 -vf "crop=ih*4/5:ih,scale=720:900" -c:a aac src.mp4`) and feed `src.mp4` to everything; 11 takes `--audio src.mp4` to react to the clip's own sound.
+**User footage as material:** every script takes `--input image|video` (01, 02, 05, 06, 08, 11 natively; 03 grass colours, 04 chrome reflects it, 07 ribbon colours, 09 the picture gets marbled, 10 it becomes the paint, 12 the grains reveal it, 13 it becomes the 3D scene). Video stays live where it can (03, 04, 07, 10, 11, 12 read frame *i* for output frame *i*) via `vslib.FrameSource`, which also applies phone rotation metadata. For a portrait reel from landscape footage, crop once first (`ffmpeg -i in.mp4 -vf "crop=ih*4/5:ih,scale=720:900" -c:a aac src.mp4`) and feed `src.mp4` to everything; 11 takes `--audio src.mp4` to react to the clip's own sound.
 
 ## Step 3 — run (code route)
 
@@ -62,6 +63,7 @@ python3 $S/fluid_marble.py          --out marble.mp4 --seconds 6               #
 python3 $S/fluid_paint.py           --out paint.mp4 --seconds 8                # --show warp|color|wind|normal per stage
 python3 $S/depth_points.py          --input photo.jpg --depth depth.png --audio song.mp3 --out reel.mp4
 python3 $S/gravity_cells.py         --out cells.mp4 --seconds 8
+python3 $S/video_to_3d.py           --input clip.mp4 --out cloud3d.mp4 --depth-cache clip_depth.npz   # --show depth first
 ```
 
 Every script: `--help` lists all flags; `.png` output = one still, `.mp4` = H.264 yuv420p (plays on Instagram/phones); default size 1080×1350 (IG portrait), `--size 1080x1920` for Reels/Stories.
@@ -98,7 +100,7 @@ When the user sends another tutorial, add it as a new method the same way:
 
 **Porting from Houdini.** No Houdini here, so map to the closest cheap equivalent and say so: FLIP / Pyro → `vslib.Fluid2D` (2D stable fluids, exact FFT projection, colliders, external force) with particles or UVs advected through it — a 3D FLIP on CPU is far too slow; Points from Volume → jittered grid; Group by bounding box → attribute mask; Redshift/Karma DOF → `render_spheres_bokeh` (opaque spheres, hexagon bokeh) or `render_particles_3d` (additive). In TD the same fluid is a GLSL feedback network + Lookup Texture POP.
 
-`vslib.py` also has (added with 09–12): `Fluid2D`, `splat_spheres`, `render_spheres_bokeh`, `hex_kernel`, `fft_convolve`, `read_audio`, `audio_bands` (kick/snare envelopes with lag), `synthetic_beat`, `FrameSource`, `cover_uv`.
+`vslib.py` also has (added with 09–12): `Fluid2D`, `splat_spheres`, `render_spheres_bokeh`, `hex_kernel`, `fft_convolve`, `read_audio`, `audio_bands` (kick/snare envelopes with lag), `synthetic_beat`, `FrameSource`, `cover_uv`; with 13: `DepthAnything` (monocular depth, ONNX on CPU), `fetch_depth_model`, `normalize_disparity`. Any method that wants a real depth map (01, 11) can take one made by `DepthAnything` instead of `--depth luma`.
 
 ## Common mistakes
 
@@ -120,5 +122,7 @@ When the user sends another tutorial, add it as a new method the same way:
 | Saturated colour turns pink/washed on spheres | White rim/fresnel light; tint the rim by the base colour, lower exposure |
 | Gravity voids are hard black discs with a razor rim | The radial map folds (rim > ~1.2); keep rim ≤ 1, spread the push per grain, leave a few grains inside |
 | Landscape footage looks tiny in a portrait render | Crop to 4:5 first, or raise `--zoom`; `cover_uv` does centre-crop for colour lookups |
+| Video-to-3D looks like a flat textured sheet | Points too big (`--point-size` ≤ 0.7 shows the points), camera never leaves the source view (needs ≥ 30° yaw / pull back), or `--far` too small for a deep scene |
+| Process killed while rendering 13 in parallel | each holds all frames + depth: ≤ 2 at a time, or lower `--grid` |
 | `Permission denied` running a script | Call through `python3`, not the bare path |
 | ffmpeg not found | `apt-get install -y ffmpeg` (cloud) or install on the user's machine |

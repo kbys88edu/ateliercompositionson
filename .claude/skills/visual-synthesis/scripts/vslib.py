@@ -946,3 +946,53 @@ def cover_uv(x, y, frame_aspect, src_aspect):
     if src_aspect > frame_aspect:
         return (x - 0.5) * frame_aspect / src_aspect + 0.5, y
     return x, (y - 0.5) * src_aspect / frame_aspect + 0.5
+
+
+# ---------------------------------------------------------------- monocular depth (photo / video -> depth)
+DEPTH_MODEL_URL = ("https://github.com/fabio-sim/Depth-Anything-ONNX/releases/download/v1.0.0/"
+                   "depth_anything_vits14.onnx")
+DEPTH_MODEL_CACHE = Path.home() / ".cache" / "visual-synthesis" / "depth_anything_vits14.onnx"
+
+
+def fetch_depth_model(path=None) -> Path:
+    """Download Depth Anything (ViT-S, ONNX, ~100 MB) once into the cache. Needs github.com reachable."""
+    import urllib.request
+    p = Path(path) if path else DEPTH_MODEL_CACHE
+    if not p.exists():
+        p.parent.mkdir(parents=True, exist_ok=True)
+        tmp = p.with_suffix(".part")
+        print(f"downloading depth model -> {p}", flush=True)
+        urllib.request.urlretrieve(DEPTH_MODEL_URL, tmp)
+        tmp.rename(p)
+    return p
+
+
+class DepthAnything:
+    """Relative depth from one RGB image (~ the 'Depth Anything' step of photo -> 3D tutorials; in TD a
+    depth camera / NVIDIA depth TOP, in Blender the TrueDepth add-on). Needs `pip install onnxruntime`.
+
+    __call__(rgb float HxWx3 0..1) -> disparity (HxW, float32, larger = nearer), NOT normalised:
+    the model is affine-invariant, so normalise per shot with `normalize_disparity`."""
+
+    def __init__(self, model_path=None, long_side=518):
+        import onnxruntime as ort
+        p = Path(model_path) if model_path else DEPTH_MODEL_CACHE
+        if not p.exists():
+            p = fetch_depth_model(p)
+        self.sess = ort.InferenceSession(str(p), providers=["CPUExecutionProvider"])
+        self.name = self.sess.get_inputs()[0].name
+        self.long_side = long_side
+
+    def __call__(self, rgb):
+        h, w = rgb.shape[:2]
+        s = self.long_side / max(h, w)
+        th, tw = max(14, int(round(h * s / 14)) * 14), max(14, int(round(w * s / 14)) * 14)
+        im = Image.fromarray((np.clip(rgb, 0, 1) * 255).astype(np.uint8)).resize((tw, th), Image.BICUBIC)
+        x = (np.asarray(im, np.float32) / 255 - [0.485, 0.456, 0.406]) / [0.229, 0.224, 0.225]
+        y = self.sess.run(None, {self.name: x.transpose(2, 0, 1)[None].astype(np.float32)})[0][0, 0]
+        return np.asarray(Image.fromarray(y.astype(np.float32)).resize((w, h), Image.BICUBIC), np.float32)
+
+
+def normalize_disparity(d, lo_pct=1.0, hi_pct=99.5):
+    lo, hi = np.percentile(d, [lo_pct, hi_pct])
+    return np.clip((d - lo) / max(hi - lo, 1e-6), 0, 1).astype(np.float32)
