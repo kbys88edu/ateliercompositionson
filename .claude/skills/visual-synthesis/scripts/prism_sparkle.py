@@ -176,6 +176,7 @@ def main():
     ap.add_argument("--exposure", type=float, default=1.15)
     ap.add_argument("--grain", type=float, default=0.02)
     ap.add_argument("--seed", type=int, default=5)
+    ap.add_argument("--range", default="", help="render only frames a:b (for parallel chunks; join with ffmpeg concat)")
     args = ap.parse_args()
 
     W, H = map(int, args.size.lower().split("x"))
@@ -202,11 +203,16 @@ def main():
     ph_x = (ph_x + rng.uniform(0, 2, ph_x.shape)).astype(np.float32)
     ph_y = (ph_y + rng.uniform(0, 2, ph_y.shape)).astype(np.float32)
 
-    has_audio = bool(args.input) and Path(args.input).suffix.lower() in vslib.VIDEO_EXT
-    writer = None if still else vslib.VideoWriter(args.out, W, H, args.fps, crf=args.crf,
-                                                  audio_from=args.input if has_audio else None)
+
     t0 = time.time()
-    for fi in range(n_frames):
+    f_lo, f_hi = 0, n_frames
+    if args.range and not still:
+        a_, b_ = args.range.split(":")
+        f_lo, f_hi = int(a_), min(n_frames, int(b_))
+    has_audio = bool(args.input) and Path(args.input).suffix.lower() in vslib.VIDEO_EXT and not args.range
+    writer = None if still else vslib.VideoWriter(args.out, W, H, args.fps, crf=args.crf,
+                                                  audio_from=args.input if has_audio else None)  # chunks: no audio
+    for fi in range(f_lo, f_hi):
         t = args.at if still else fi / args.fps
         if src is not None:
             fr = src.frame(fi if not still else int(t * args.fps))
@@ -353,7 +359,8 @@ def main():
             writer.write(out8)
         if fi % 15 == 0 or still:
             el = time.time() - t0
-            print(f"frame {fi + 1}/{n_frames}  {el:.0f}s  (~{el / (fi + 1) * (n_frames - fi - 1) / 60:.1f} min left)",
+            done = fi - f_lo + 1
+            print(f"frame {fi + 1}/{f_hi}  {el:.0f}s  (~{el / done * (f_hi - fi - 1) / 60:.1f} min left)",
                   flush=True)
     if writer:
         writer.close()
