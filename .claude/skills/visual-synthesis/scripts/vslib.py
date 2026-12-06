@@ -898,8 +898,8 @@ class FrameSource:
             if abs(_rotation(p)) % 180 == 90:          # ffmpeg auto-rotates phone video: swap the stored size
                 sw, sh = sh, sw
             h = int(round(width * sh / sw / 2)) * 2
-            frames = list(VideoReader(p, width, h, fps))
-            self.frames = [(f[..., :3] * 255).astype(np.uint8) for f in frames]
+            # convert while decoding: holding all float RGBA frames first needs ~16x the memory
+            self.frames = [(f[..., :3] * 255 + 0.5).astype(np.uint8) for f in VideoReader(p, width, h, fps)]
         else:
             img = Image.open(p).convert("RGB")
             h = int(round(width * img.height / img.width))
