@@ -1,32 +1,30 @@
-# 14 Prism sparkle (crystal / prism lens filter)
+# 14 Prism sparkle (prism lattice → polygon light → lens bokeh + shake)
 
-The picture seen through a faceted crystal: it breaks into shards that are shifted, rotated and scaled. Several ghost layers overlap, and every edge splits into rainbow fringes. Light streaks swirl around a drifting centre, and thin caustic wisps sparkle where the glass concentrates light. The grade is pearly and silvery.
+The footage dissolves into light. Prism plates of hexagonal and square cells each show a far-displaced, rotated, zoomed patch of the picture, so the original is no longer recognisable; only polygons of light remain. The cells are cut like glass, with a facet tilt and bright bevels, and every edge splits into rainbow fringes. Then everything is filmed with a defocused, handheld macro lens:
+- highlights open into polygon bokeh discs (hexagon, square or octagon iris)
+- the focus breathes in and out
+- the frame shakes and smears
 
-Script: `scripts/prism_sparkle.py` · Reference: a Pinterest clip of a face filmed through a prism.
+Script: `scripts/prism_sparkle.py` · Reference: a Pinterest prism-light clip. User feedback that shaped v2: "until the original is unrecognisable, light as squares and hexagons, plus lens bokeh and shake".
 
 ## What must happen → flags
 | Step | Code | TD equivalent |
 |---|---|---|
-| Facet field: piecewise-affine refraction | Voronoi cells with a per-cell offset, rotation and zoom: `--cell 0.16 --refract 0.06 --facet-rot 9 --facet-scale 0.12 --wobble 0.6` | Voronoi GLSL TOP → Displace TOP |
-| Ghost layers (multi-facet prism) | `--layers 3`: each layer has smaller cells and its own seed; weights 1, ½, ¼ | several Displace TOPs → Composite (average) |
-| Glass ripple | fBm warp `--warp 0.018 --warp-octaves 5` | Noise TOP (harmonics) → Displace |
-| Dispersion | `--spectral 7` wavelength samples. Each refracts by `1 + dispersion·k` and is weighted by its spectrum colour, so the samples sum to white. `--dispersion 0.35` | Displace per channel / Chromatic Aberration GLSL |
-| Swirl | whole-image rotation around a drifting centre, stronger near it: `--swirl 0.35 --swirl-speed 0.25` | Transform TOP rotate + Feedback |
-| Streaks | Line-integral blur along shard and swirl directions: `--streak 0.08 --streak-mix 0.7 --streak-swirl 0.9`. Highlights keep their max, so wisps stay bright | Directional Blur / Feedback + Displace |
-| Arc smears | rotated copies around the centre: `--spin-ghosts 9 --spin 0.09` | Feedback TOP with Transform rotate |
-| Caustic wisps | Photons from a half-res grid pass through a folded warp and are accumulated, so they are bright where light concentrates. Weighted by the source light, R/G/B dispersed, then streaked: `--caustics 0.45 --caustic-warp 0.03` | GLSL caustics or Particle POP accumulation |
-| Facet-edge glints | thin Voronoi borders × source light, twinkling: `--edges 0.2` | Edge TOP × Level |
-| Pearl grade | Tonemap, `--contrast 1.3`, `--saturation 0.62`, `--pearl 0.08`, `--warmth`, `--bloom 0.6`, vignette, `--grain` | Level → HSV Adjust → Bloom |
+| Prism plates | `--layers "hex:0.24,square:0.14,hex:0.075"` (kind:cell size × width). Each cell looks `--refract 0.28` × width away, with zoom `--cell-zoom`, rotation `--cell-rot` and a random mirror. `--zoom 1.8` shows texture, not objects | GLSL hex/square grid → Displace TOP, 3 plates → Composite |
+| Plates move | Slide with `--drift`, counter-rotate with `--spin`, and bend with `--plate-warp` (so the grid isn't tiles) | Transform TOP + Noise displace |
+| Cut glass | facet tilt shading `--facet`, bright bevel edges on a random subset of cells (`--bevel`), twinkling | Ramp × Edge TOP |
+| Dispersion | `--spectral 6` wavelengths, `--dispersion 0.2`, plus extra split at prism edges `--edge-dispersion` | per-channel Displace |
+| Light | highlights above `--threshold` boosted to HDR (`--light-gain`) | Level → Threshold → Add |
+| Bokeh (ボケ) | Polygon aperture kernel (`--blades 6` hex / `4` square / `8`) applied via FFT at half res. Defocus blur `--bokeh` and big discs from the lights `--bokeh-big`. `--glints 900` point lights open into crisp polygon discs in 3 depth sizes. Focus breathes with `--focus-breath 0.75 --breath-speed 0.22` | Bokeh / Luma Blur TOP, Depth of Field |
+| Shake (ブレ) | 4-harmonic handheld shake on x, y and roll (`--shake 0.025`), plus motion blur along the shake velocity for one shutter (`--motion-blur 1`) | Transform TOP (LFO / Noise CHOP) + Directional Blur |
+| Grade | tonemap `--exposure 1.7`, `--contrast`, `--saturation 0.55`, `--pearl 0.2` silver lift, `--warmth`, bloom, vignette, `--grain` | Level / HSV Adjust / Bloom |
 
-Stages: `--show sharp|streaks|caustics|facets`. A still at time t: `--out x.png --at 2.0`.
+Stages: `--show sharp` (prism plates, no lens), `--show light` (what becomes bokeh), `--show cells`. A still at time t: `--out x.png --at 2`.
 
 ## Tuning
-- **More shattered crystal:** `--refract 0.1 --layers 4 --streak-mix 0.4`.
-- **Dreamier and softer:** `--streak 0.12 --spin 0.15 --pearl 0.15`.
-- **Stronger rainbow:** `--dispersion 0.5 --spectral 9`.
-- **Less whirlpool:** `--swirl 0.15 --streak-swirl 0.4 --spin-ghosts 1`.
-- **Source.** Works best with bright, high-detail sources: faces, flowers, jewellery, water. Dark sources give few sparkles because the caustics are weighted by the source light.
-- **Speed.** ~6–8 s/frame at 1080×1350 on 4 CPU cores, dominated by 21 dispersed lookups plus streak taps. Preview with `--size 540x676 --spectral 5`.
-
-## Detail (pro pass)
-Three layers of facets at different cell sizes (multi-scale), fBm ripple with 5 octaves, and per-facet phase and twinkle (no two shards move alike). Caustics come from a separate high-frequency warp, so small sparkles ride on the big shards.
+- **More recognisable:** `--refract 0.08 --zoom 1 --focus-breath 1`.
+- **Pure abstract light:** `--refract 0.4 --zoom 2.5 --bokeh 0.05`.
+- **Square bokeh / square world:** `--blades 4 --layers "square:0.2,square:0.1"`.
+- **Calmer camera:** `--shake 0.008 --motion-blur 0.5`.
+- **Stronger sparkle:** `--glints 2000 --glint-gain 4`.
+- **Speed.** ~15 s/frame single-threaded at 1080×1350. Render in parallel chunks: `--range 0:63`, `--range 63:126`, … then join with ffmpeg concat and mux the clip's audio (see the 4-chunk recipe in SKILL.md Step 3). Each process needs ~2 GB.
