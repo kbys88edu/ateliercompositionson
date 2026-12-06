@@ -6,6 +6,7 @@
       menuLabel: "メニュー",
       links: [
         ["レッスン", "index.html#study"],
+        ["教育理念", "about.html"],
         ["講師", "index.html#instructor"],
         ["料金", "index.html#price"],
         ["受講者の声", "index.html#voices"],
@@ -23,6 +24,7 @@
       mobileNavLabel: "Menu mobile",
       menuLabel: "Menu",
       links: [
+        ["L’atelier", "about.html"],
         ["Résultats", "index.html#resultats"],
         ["Formats", "index.html#formats"],
         ["Méthode", "index.html#methode"],

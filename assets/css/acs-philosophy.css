@@ -1,0 +1,43 @@
+/* ==========================================================================
+   Music, Art & Humanity — about pages (ja/about.html, fr/about.html, about.html)
+   and the philosophy rows on the homepages. Scoped to body.qh / .qphil.
+   Builds on acs-quiet-home.css; adds only typography for the statement.
+   ========================================================================== */
+.qh .qphil-kicker {
+  display: block; color: var(--mut); font-size: 12.5px; line-height: 1.8;
+  letter-spacing: .08em; margin-bottom: 18px;
+}
+.qh .qphil-title {
+  font-family: 'IBM Plex Sans JP', 'Noto Sans JP', sans-serif; font-weight: 500;
+  font-size: clamp(24px, 3.2vw, 40px); line-height: 1.55; letter-spacing: .02em;
+  max-width: 20em;
+}
+.qh .qphil-en {
+  margin-top: 14px !important; color: var(--mut); font-size: 13.5px; line-height: 1.8;
+  font-style: italic;
+}
+.qh .qphil-text { margin-top: clamp(28px, 4vw, 48px) !important; }
+.qh .qphil-text p + p { margin-top: 1.2em; }
+.qh .qphil-close {
+  margin-top: 2em !important; font-weight: 500;
+}
+.qh .qnote {
+  border-left: 2px solid var(--ink); padding: 4px 0 4px 18px !important;
+  color: var(--mut); max-width: 40em;
+}
+.qh .qnote p + p { margin-top: .8em; }
+.qh .qacts.qphil-acts { margin-top: 28px; }
+
+/* Static header used by the English page (no shared JA/FR navigation) */
+.qh .qen-header {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+  max-width: 1320px; margin-inline: auto; padding: 18px var(--pad);
+}
+.qh .qen-header .qen-brand { display: flex; align-items: center; gap: 12px; color: #000; text-decoration: none; }
+.qh .qen-header .qen-brand img { width: 40px; height: auto; display: block; }
+.qh .qen-header nav { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; }
+.qh .qen-header nav a { color: #000; text-decoration: underline; text-underline-offset: 5px; min-height: 44px; display: inline-flex; align-items: center; }
+
+@media (max-width: 480px) {
+  .qh .qphil-title { font-size: 23px; }
+}

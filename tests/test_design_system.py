@@ -82,7 +82,7 @@ class DesignSystemTests(unittest.TestCase):
             for language in ("ja", "fr")
             for path in repo_path(language).rglob("*.html")
         )
-        self.assertEqual(20, len(pages))
+        self.assertEqual(22, len(pages))
         for page_path in pages:
             html = repo_path(page_path).read_text(encoding="utf-8-sig")
             self.assertEqual(1, html.count('class="acs-site-header" data-shared-header'), page_path)
