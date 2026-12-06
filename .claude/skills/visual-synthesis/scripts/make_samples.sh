@@ -37,6 +37,7 @@ python3 $S/fluid_marble.py --out $OUT/09-fluid-marble.mp4 --size $SIZE --seconds
 python3 $S/fluid_paint.py --out $OUT/10-fluid-paint.mp4 --size $SIZE --seconds $SEC
 python3 $S/depth_points.py --out $OUT/11-depth-points.mp4 --size $SIZE --seconds $SEC
 python3 $S/gravity_cells.py --out $OUT/12-gravity-cells.mp4 --size $SIZE --seconds $SEC
+python3 $S/prism_sparkle.py --input $IMG --out $OUT/14-prism-sparkle.mp4 --size $SIZE --seconds $SEC --spectral 5
 python3 $S/video_to_3d.py --input $IMG --out $OUT/13-video-to-3d.mp4 --size $SIZE --seconds $SEC --grid 480
 JOBS
 # heaviest first so the parallel run finishes sooner (09 and 10 are the slow new ones: move them up if needed)
