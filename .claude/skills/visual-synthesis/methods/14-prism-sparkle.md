@@ -17,7 +17,7 @@ Script: `scripts/prism_sparkle.py` · Reference: a Pinterest prism-light clip. U
 | Dispersion | `--spectral 6` wavelengths, `--dispersion 0.2`, plus extra split at prism edges `--edge-dispersion` | per-channel Displace |
 | Light | highlights above `--threshold` boosted to HDR (`--light-gain`) | Level → Threshold → Add |
 | Bokeh (ボケ) | Polygon aperture kernel (`--blades 6` hex / `4` square / `8`) applied via FFT at half res. Defocus blur `--bokeh` and big discs from the lights `--bokeh-big`. `--glints 900` point lights open into crisp polygon discs in 3 depth sizes. Focus breathes with `--focus-breath 0.75 --breath-speed 0.22` | Bokeh / Luma Blur TOP, Depth of Field |
-| Shake (ブレ) | 4-harmonic handheld shake on x, y and roll (`--shake 0.025`), plus motion blur along the shake velocity for one shutter (`--motion-blur 1`) | Transform TOP (LFO / Noise CHOP) + Directional Blur |
+| Shake (ブレ) | 4-harmonic handheld shake on x, y and roll (`--shake 0.018`), plus motion blur along the shake velocity for one shutter (`--motion-blur 1`) | Transform TOP (LFO / Noise CHOP) + Directional Blur |
 | Grade | tonemap `--exposure 1.7`, `--contrast`, `--saturation 0.55`, `--pearl 0.2` silver lift, `--warmth`, bloom, vignette, `--grain` | Level / HSV Adjust / Bloom |
 
 Stages: `--show sharp` (prism plates, no lens), `--show light` (what becomes bokeh), `--show cells`. A still at time t: `--out x.png --at 2`.
