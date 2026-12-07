@@ -1,30 +1,33 @@
 #!/usr/bin/env python3
-"""Method 14 — Prism sparkle: footage dissolved into light through a lattice of square / hex prisms,
-then filmed out of focus with a shaky lens (polygon bokeh + motion blur).
+"""Method 14 — Prism sparkle, physically based: footage shot through a hand-held cut crystal ("prisming").
 
-Look: the picture is no longer recognisable — it becomes overlapping polygons of light (hexagons, squares)
-cut like glass facets, every edge split into rainbow fringes, highlights blooming into big polygonal bokeh
-discs, the focus breathing in and out and the whole frame shaking and smearing like a handheld macro lens.
+This is an optics simulation, not a stack of image filters. A cut-glass crystal sits right in front of a
+lens that is focused on the scene:
 
-What must happen                                   code here                                     TD equivalent
-  prism lattice (hex / square cells), each cell      lattice(): hex / square tiling, per-cell big     GLSL TOP (hex grid) ->
-  showing a far-displaced, rotated, zoomed copy      offset, rotation, zoom, mirror                   Displace TOP
-  several overlapping prism layers                   --layers "hex:0.24,square:0.14,hex:0.075"        Composite (screen)
-  cut-glass facets                                   per-cell facet gradient + bright bevel edges     Ramp x Edge TOP
-  dispersion                                         --spectral wavelength samples, stronger at       per-channel Displace
-                                                     the cell edges (prism edges split colour)
-  light, not picture                                 HDR: highlights extracted and boosted          Level -> Threshold
-  lens bokeh (ボケ)                                  polygon aperture kernel (--blades 6 / 4 / 8)    Bokeh / Luma Blur TOP
-                                                     via FFT; focus breathes (--focus-breath)
-  lens shake (ブレ)                                  multi-harmonic handheld shake + directional     Transform + Feedback /
-                                                     motion blur along the shake velocity            Directional Blur
-  pearl grade                                        tonemap, desaturate, silver lift, bloom, grain  Level / HSV / Bloom
+  camera aperture (finite disc)  ->  crystal: flat entry face + many tilted, slightly curved exit facets
+                                 ->  scene at infinity (the footage, in focus, HDR highlights)
+
+What the physics gives (each one is a term in the renderer, none is painted on):
+  shifted ghost images     every facet is a thin prism: Snell's law twice (exact vector refraction) deviates the
+                           view by ~ (n-1) x wedge angle, so each facet shows a different part of the scene
+  soft borders, sharp      the crystal is far out of focus but the scene is in focus: a pixel collects light
+  content                  through every facet its aperture cone touches. coverage_f = facet mask convolved with
+                           the aperture disc -> ghosts cross-fade softly and the facet outlines vanish
+  rainbow fringes          n depends on wavelength (Sellmeier equation of a real glass: BK7 / F2 / SF11), so
+                           R, G, B bands are deviated by different amounts; fringe width grows with deviation
+  streaks / feather wisps  facets are curved (flutes) and hand-made glass is wavy: the deviation differs across
+                           the aperture (astigmatism), so every scene point smears into a line of length
+                           ~ aperture x curvature x (n-1). Small HDR highlights become thin bright filaments
+  mirrored ghosts          total internal reflection where the exit angle exceeds the critical angle
+  pearly veil              Fresnel reflection at both faces (4-10 % each): the lost light returns as veiling glare
+  motion                   hand-held: the crystal turns, drifts and tilts slowly; the camera shakes during the
+                           exposure (shutter blur of the scene)
 
 Examples:
   python3 prism_sparkle.py --input clip.mp4 --out prism.mp4
-  python3 prism_sparkle.py --input photo.jpg --out prism.mp4 --seconds 6 --blades 4
-  python3 prism_sparkle.py --input clip.mp4 --out x.png --at 2 --show sharp     # lattice only, no lens
-  python3 prism_sparkle.py --input clip.mp4 --out x.mp4 --range 0:60           # parallel chunk
+  python3 prism_sparkle.py --input clip.mp4 --out x.png --at 2 --show coverage     # which facet feeds which pixel
+  python3 prism_sparkle.py --input clip.mp4 --out x.mp4 --range 0:60               # parallel chunk (no audio)
+  python3 prism_sparkle.py --input photo.jpg --out prism.mp4 --glass sf11 --wedge 4,26
 """
 from __future__ import annotations
 
@@ -40,116 +43,54 @@ from PIL import Image
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import vslib  # noqa: E402
 
-S3 = math.sqrt(3.0)
+# Sellmeier coefficients (Schott catalogue): n^2 - 1 = sum B_i L^2 / (L^2 - C_i), L in micrometres
+GLASS = {
+    "bk7": ((1.03961212, 0.231792344, 1.01046945), (0.00600069867, 0.0200179144, 103.560653)),      # crown, V=64
+    "f2": ((1.34533359, 0.209073176, 0.937357162), (0.00997743871, 0.0470450767, 111.886764)),       # flint, V=36
+    "sf11": ((1.73759695, 0.313747346, 1.89878101), (0.013188707, 0.0623068142, 155.23629)),          # dense flint, V=26
+}
+BANDS = (0.610, 0.545, 0.465)             # centre wavelength of the R, G, B bands (micrometres)
 
 
-def bilerp(img, x, y):
-    """Bilinear lookup with mirror extend; x, y in pixels."""
-    H, W = img.shape[:2]
-    x = np.mod(x, 2 * (W - 1))
-    x = np.where(x > W - 1, 2 * (W - 1) - x, x).clip(0, W - 1.001)
-    y = np.mod(y, 2 * (H - 1))
-    y = np.where(y > H - 1, 2 * (H - 1) - y, y).clip(0, H - 1.001)
+def sellmeier(glass, lam):
+    B, C = GLASS[glass]
+    l2 = lam * lam
+    return math.sqrt(1 + sum(b * l2 / (l2 - c) for b, c in zip(B, C)))
+
+
+def tap(flat, Wp, Hp, x, y):
+    """Bilinear lookup of one channel (flattened, padded image) at float pixel coords (1-D arrays)."""
+    x = np.clip(x, 0, Wp - 1.001)
+    y = np.clip(y, 0, Hp - 1.001)
     x0 = x.astype(np.int32)
     y0 = y.astype(np.int32)
-    fx = (x - x0)[..., None]
-    fy = (y - y0)[..., None]
-    return ((img[y0, x0] * (1 - fx) + img[y0, x0 + 1] * fx) * (1 - fy) +
-            (img[y0 + 1, x0] * (1 - fx) + img[y0 + 1, x0 + 1] * fx) * fy)
+    fx = x - x0
+    fy = y - y0
+    i = y0 * Wp + x0
+    a = flat[i]
+    b = flat[i + 1]
+    top = a + (b - a) * fx
+    c = flat[i + Wp]
+    d = flat[i + Wp + 1]
+    return top + ((c + (d - c) * fx) - top) * fy
 
 
-def spectrum(k):
-    stops = [(-1.0, (1.0, 0.05, 0.0)), (-0.5, (1.0, 0.55, 0.0)), (-0.15, (0.7, 1.0, 0.0)), (0.15, (0.0, 1.0, 0.4)),
-             (0.5, (0.0, 0.45, 1.0)), (1.0, (0.45, 0.0, 1.0))]
-    return vslib.ramp(np.array([k], np.float32), stops)[0]
+def refract(dx, dy, dz, nx, ny, nz, eta):
+    """Vector form of Snell's law. d: unit ray, n: unit normal facing the incoming ray (d.n < 0).
+    Returns the refracted ray, cos(incidence), cos(transmission) and the TIR mask."""
+    cosi = -(dx * nx + dy * ny + dz * nz)
+    k = 1 - eta * eta * (1 - cosi * cosi)
+    tir = k < 0
+    cost = np.sqrt(np.maximum(k, 0))
+    f = eta * cosi - cost
+    return eta * dx + f * nx, eta * dy + f * ny, eta * dz + f * nz, cosi, cost, tir
 
 
-def poly_kernel(radius, blades=6, angle_deg=0.0, rim=0.5, soft=0.0):
-    """Polygonal aperture (iris with `blades` blades) as a normalised kernel; bright rim like real bokeh."""
-    r = max(float(radius), 0.5)
-    n = int(math.ceil(r)) + 1
-    y, x = np.mgrid[-n:n + 1, -n:n + 1].astype(np.float32)
-    a0 = math.radians(angle_deg)
-    d = np.zeros_like(x)
-    if blades < 3:                                                    # round iris
-        d = np.hypot(x, y) / r
-    for i in range(blades if blades >= 3 else 0):
-        a = a0 + 2 * math.pi * i / blades
-        d = np.maximum(d, (x * math.cos(a) + y * math.sin(a)) / (r * math.cos(math.pi / blades)))
-    edge = max(1.0 / r, soft)                                         # soft = edge width as a fraction of r
-    k = np.clip((1.0 - d) / edge + 0.5 / max(r * edge, 1), 0, 1) ** 1.5 * (1.0 + rim * np.clip(d, 0, 1) ** 5)
-    return (k / k.sum()).astype(np.float32)
-
-
-class Lattice:
-    """A prism plate: hex or square cells; each cell refracts a far-away, rotated, zoomed patch of the image."""
-
-    def __init__(self, kind, size, seed, refract, zoom_var, rot_var, table=8192):
-        r = np.random.default_rng(seed)
-        self.kind, self.size, self.seed, self.table = kind, size, seed, table
-        ang = r.uniform(0, 2 * np.pi, table)
-        mag = refract * np.sqrt(r.uniform(0.05, 1.0, table))
-        self.off = (np.stack([np.cos(ang), np.sin(ang)], 1) * mag[:, None]).astype(np.float32)
-        self.rot = r.uniform(-rot_var, rot_var, table).astype(np.float32)
-        self.zoom = np.exp(r.normal(0, zoom_var, table)).astype(np.float32)
-        self.flip = np.where(r.random(table) < 0.35, -1.0, 1.0).astype(np.float32)
-        self.ph = r.uniform(0, 2 * np.pi, (table, 3)).astype(np.float32)
-        la = r.uniform(0, 2 * np.pi, table)
-        self.light = np.stack([np.cos(la), np.sin(la)], 1).astype(np.float32)   # facet tilt direction
-        self.gain = np.exp(r.normal(0, 0.35, table)).astype(np.float32)           # facet brightness
-        self.bev = (r.random(table) ** 3).astype(np.float32)                       # only some cells catch light
-
-    def cells(self, X, Y, angle, shift):
-        """-> cell id, cell centre (world px), local offset (world px), edge closeness 0 (centre) .. 1 (edge),
-        outward edge normal (world)."""
-        ca, sa = math.cos(angle), math.sin(angle)
-        u = ca * (X - shift[0]) + sa * (Y - shift[1])
-        v = -sa * (X - shift[0]) + ca * (Y - shift[1])
-        s = self.size
-        if self.kind == "square":
-            iu, iv = np.floor(u / s), np.floor(v / s)
-            cu, cv = (iu + 0.5) * s, (iv + 0.5) * s
-            lu, lv = u - cu, v - cv
-            e = np.maximum(np.abs(lu), np.abs(lv)) / (s / 2)
-            nu = np.where(np.abs(lu) > np.abs(lv), np.sign(lu), 0.0)
-            nv = np.where(np.abs(lu) > np.abs(lv), 0.0, np.sign(lv))
-        else:                                                           # pointy-top hex, axial coordinates
-            q = (S3 / 3 * u - v / 3) / s
-            rr = (2 / 3 * v) / s
-            xq, zq = q, rr
-            yq = -xq - zq
-            rx, ry, rz = np.round(xq), np.round(yq), np.round(zq)
-            dx, dy, dz = np.abs(rx - xq), np.abs(ry - yq), np.abs(rz - zq)
-            fixx = (dx > dy) & (dx > dz)
-            fixy = ~fixx & (dy > dz)
-            rx = np.where(fixx, -ry - rz, rx)
-            ry = np.where(fixy, -rx - rz, ry)
-            rz = np.where(~fixx & ~fixy, -rx - ry, rz)
-            iu, iv = rx, rz
-            cu = s * (S3 * rx + S3 / 2 * rz)
-            cv = s * (1.5 * rz)
-            lu, lv = u - cu, v - cv
-            best = np.zeros_like(lu)
-            nu = np.zeros_like(lu)
-            nv = np.zeros_like(lu)
-            for i in range(6):
-                a = math.pi / 6 + i * math.pi / 3
-                p = lu * math.cos(a) + lv * math.sin(a)
-                m = p > best
-                best = np.where(m, p, best)
-                nu = np.where(m, math.cos(a), nu)
-                nv = np.where(m, math.sin(a), nv)
-            e = best / (s * S3 / 2)
-        h = (iu.astype(np.int64) * 73856093) ^ (iv.astype(np.int64) * 19349663) ^ (self.seed * 83492791)
-        cid = np.abs(h) % self.table
-        # back to world orientation
-        cx = shift[0] + ca * cu - sa * cv
-        cy = shift[1] + sa * cu + ca * cv
-        lx = ca * lu - sa * lv
-        ly = sa * lu + ca * lv
-        nx = ca * nu - sa * nv
-        ny = sa * nu + ca * nv
-        return cid, cx, cy, lx, ly, np.clip(e, 0, 1), nx, ny
+def fresnel(n1, n2, cosi, cost):
+    """Unpolarised Fresnel reflectance."""
+    rs = (n1 * cosi - n2 * cost) / (n1 * cosi + n2 * cost + 1e-9)
+    rp = (n1 * cost - n2 * cosi) / (n1 * cost + n2 * cosi + 1e-9)
+    return 0.5 * (rs * rs + rp * rp)
 
 
 def main():
@@ -162,52 +103,35 @@ def main():
     ap.add_argument("--at", type=float, default=1.5, help="still: time in seconds")
     ap.add_argument("--crf", type=int, default=18)
     ap.add_argument("--range", default="", help="render only frames a:b (parallel chunks, no audio)")
-    ap.add_argument("--show", default="final", choices=["final", "sharp", "light", "cells"])
+    ap.add_argument("--show", default="final", choices=["final", "coverage", "source"])
     ap.add_argument("--seed", type=int, default=5)
-    # prism lattice
-    ap.add_argument("--layers", default="hex:0.24,square:0.14,hex:0.075",
-                    help="prism plates kind:cell-size(x width); kinds hex | square")
-    ap.add_argument("--refract", type=float, default=0.28, help="how far each cell looks away (x width)")
-    ap.add_argument("--cell-zoom", type=float, default=0.45, help="log spread of per-cell zoom")
-    ap.add_argument("--cell-rot", type=float, default=0.9, help="per-cell rotation spread (rad)")
-    ap.add_argument("--zoom", type=float, default=1.8, help="source zoom: >1 shows texture, not objects")
-    ap.add_argument("--drift", type=float, default=0.02, help="lattice slide speed (x width / s)")
-    ap.add_argument("--spin", type=float, default=0.02, help="lattice rotation speed (rad / s)")
-    ap.add_argument("--facet", type=float, default=0.45, help="cut-glass shading per cell")
-    ap.add_argument("--bevel", type=float, default=1.2, help="bright prism edges")
-    ap.add_argument("--spectral", type=int, default=6)
-    ap.add_argument("--dispersion", type=float, default=0.3, help="colour split of the refraction")
-    ap.add_argument("--edge-dispersion", type=float, default=0.06, help="extra split at prism edges (x width)")
-    # light + lens
-    ap.add_argument("--threshold", type=float, default=0.7, help="what counts as a light")
-    ap.add_argument("--light-gain", type=float, default=1.2, help="HDR boost of the lights")
-    ap.add_argument("--glints", type=int, default=0, help="point lights that open into crisp polygon bokeh")
-    ap.add_argument("--glint-gain", type=float, default=3.5)
-    ap.add_argument("--sparkles", type=int, default=0, help="tiny star glints that stay sharp through the blur")
-    ap.add_argument("--sparkle-gain", type=float, default=2.5)
-    ap.add_argument("--shimmer", type=float, default=2.6, help="organic glints: bright prism details flickering")
-    ap.add_argument("--shimmer-scale", type=float, default=9, help="size of the flicker pattern (larger = finer)")
-    ap.add_argument("--smear", type=float, default=0.02, help="constant directional smear (x width), ブレ texture")
-    ap.add_argument("--trail", type=float, default=0.06, help="light trails of the highlights (x width)")
-    ap.add_argument("--flow", type=float, default=0.07, help="water flow of the prism borders (x width)")
-    ap.add_argument("--flow-scale", type=float, default=0.8, help="size of the liquid swirls (smaller = bigger)")
-    ap.add_argument("--flow-speed", type=float, default=0.12, help="how fast the liquid moves (slow = calm)")
-    ap.add_argument("--ripple", type=float, default=0.25, help="travelling swells on top of the flow")
-    ap.add_argument("--content-flow", type=float, default=0.4, help="how much the refracted picture flows along")
-    ap.add_argument("--blades", type=int, default=0, help="aperture: 0 round, 6 hex, 4 square, 8 octagon")
-    ap.add_argument("--bokeh", type=float, default=0.06, help="defocus radius (x width)")
-    ap.add_argument("--bokeh-big", type=float, default=0.075, help="radius of the big highlight discs")
-    ap.add_argument("--focus-breath", type=float, default=0.2, help="0 = constant blur, 1 = pulls into focus")
-    ap.add_argument("--breath-speed", type=float, default=0.22, help="focus cycles per second")
-    ap.add_argument("--shake", type=float, default=0.03, help="handheld shake (x width)")
-    ap.add_argument("--motion-blur", type=float, default=3.0, help="shutter: blur along shake velocity")
-    # grade
-    ap.add_argument("--exposure", type=float, default=1.7)
-    ap.add_argument("--saturation", type=float, default=0.55)
-    ap.add_argument("--pearl", type=float, default=0.2)
-    ap.add_argument("--warmth", type=float, default=0.05)
-    ap.add_argument("--contrast", type=float, default=1.15)
-    ap.add_argument("--grain", type=float, default=0.018)
+    # camera
+    ap.add_argument("--fov", type=float, default=40, help="vertical field of view of the lens (deg)")
+    ap.add_argument("--aperture", type=float, default=0.13,
+                    help="aperture radius / crystal distance, as a fraction of frame width (= blur of the crystal)")
+    ap.add_argument("--hdr", type=float, default=10, help="highlight headroom restored to the footage (x)")
+    ap.add_argument("--shake", type=float, default=0.012, help="hand-held camera shake (x width)")
+    ap.add_argument("--shutter", type=float, default=2.0, help="exposure time in frames (shake blur of the scene)")
+    # crystal
+    ap.add_argument("--glass", default="sf11", choices=list(GLASS), help="bk7 crown, f2 lead-crystal-like flint, sf11")
+    ap.add_argument("--facet", type=float, default=0.27, help="facet size (x width)")
+    ap.add_argument("--wedge", default="5,24", help="facet wedge angle range in degrees (min,max)")
+    ap.add_argument("--streak", type=float, default=0.05, help="typical astigmatic smear of a curved facet (x width)")
+    ap.add_argument("--flat", type=float, default=0.25, help="fraction of facets that are flat (sharp ghosts)")
+    ap.add_argument("--flute", default="swirl", choices=["swirl", "random"],
+                    help="swirl: flutes radiate from a drifting centre, so smears follow arcs around it")
+    ap.add_argument("--wavy", type=float, default=1.2, help="hand-made glass waviness: surface slope amplitude (deg)")
+    ap.add_argument("--wavy-scale", type=float, default=0.3, help="wavelength of the waviness (x width)")
+    ap.add_argument("--tilt", type=float, default=2.5, help="hand tilt wobble of the whole crystal (deg)")
+    ap.add_argument("--spin", type=float, default=0.05, help="crystal rotation (rad/s)")
+    ap.add_argument("--drift", type=float, default=0.03, help="crystal drift (x width / s)")
+    ap.add_argument("--flow-speed", type=float, default=0.25, help="how fast waviness and tilt evolve")
+    ap.add_argument("--taps", type=int, default=17, help="aperture samples along the smear")
+    # sensor
+    ap.add_argument("--glare", type=float, default=0.7, help="veiling glare from Fresnel reflections (1 = physical)")
+    ap.add_argument("--bloom", type=float, default=0.35)
+    ap.add_argument("--exposure", type=float, default=1.1)
+    ap.add_argument("--grain", type=float, default=0.012)
     args = ap.parse_args()
 
     W, H = map(int, args.size.lower().split("x"))
@@ -216,50 +140,62 @@ def main():
     src = vslib.FrameSource(args.input, width=W, fps=args.fps) if args.input else None
     rng = np.random.default_rng(args.seed)
 
-    plates = []
-    for i, spec in enumerate(args.layers.split(",")):
-        kind, sz = spec.split(":")
-        plates.append(Lattice(kind.strip(), float(sz) * W, args.seed * 31 + i, args.refract * W,
-                              args.cell_zoom, args.cell_rot))
-    pw = np.array([0.55 ** i for i in range(len(plates))], np.float32)
-    pw /= pw.sum()
-    ks = np.linspace(-1, 1, args.spectral) if args.spectral > 1 else np.zeros(1)
-    sw = np.stack([spectrum(k) for k in ks])
-    sw = sw / sw.sum(0, keepdims=True)
-    pang = rng.uniform(0, 2 * np.pi, len(plates))
-    pdir = rng.uniform(0, 2 * np.pi, len(plates))
-    shake_ph = rng.uniform(0, 2 * np.pi, (3, 4))
-    perlin = vslib.Perlin3(args.seed + 101)
-    swell_dir = rng.uniform(0, 2 * np.pi, 3)
-    swell_k = rng.uniform(2.0, 4.0, 3)
-    swell_w = rng.uniform(0.6, 1.2, 3)
-    glx, gly = rng.random(args.glints), rng.random(args.glints)
-    glv = rng.normal(0, 1, (args.glints, 2))
-    glf = rng.uniform(0.8, 3.5, args.glints)
-    glp = rng.uniform(0, 2 * np.pi, args.glints)
-    glb = rng.choice(3, args.glints, p=[0.6, 0.3, 0.1])
-    # star kernel for the sharp sparkles: thin 4-point cross + faint diagonals, with a soft core
-    kr = max(5, W // 95)
-    ky, kx = np.mgrid[-kr:kr + 1, -kr:kr + 1].astype(np.float32)
-    rr = np.hypot(kx, ky) / kr
-    star_k = (np.exp(-(ky / 0.55) ** 2) + np.exp(-(kx / 0.55) ** 2)) * np.clip(1 - rr, 0, 1) ** 3 * 0.6
-    star_k += 0.4 * (np.exp(-((kx - ky) / 1.0) ** 2) + np.exp(-((kx + ky) / 1.0) ** 2)) * np.clip(1 - rr * 1.6, 0, 1) ** 2
-    star_k += 3.0 * np.exp(-(rr * kr / 1.0) ** 2) + 0.5 * np.exp(-(rr * kr / 3.0) ** 2)
-    star_k = (star_k / star_k.max()).astype(np.float32)
-    sp_col = np.stack([0.65 + 0.35 * spectrum(k) for k in rng.uniform(-1, 1, max(args.glints, 1))]).astype(np.float32)
+    n_rgb = [sellmeier(args.glass, l) for l in BANDS]
+    n_d = sellmeier(args.glass, 0.5876)
+    fpx = (H / 2) / math.tan(math.radians(args.fov) / 2)
+    rho = args.aperture * W                                    # aperture footprint on the crystal, in pixels
+    S = args.facet * W
+    a_lo, a_hi = [float(v) for v in args.wedge.split(",")]
+    print(f"glass {args.glass}: n_R={n_rgb[0]:.4f} n_G={n_rgb[1]:.4f} n_B={n_rgb[2]:.4f}  "
+          f"deviation of a {a_hi:.0f} deg wedge ~ {(n_d - 1) * math.radians(a_hi) * fpx:.0f} px, "
+          f"R-B fringe ~ {(n_rgb[2] - n_rgb[0]) * math.radians(a_hi) * fpx:.0f} px", flush=True)
+
+    # per-facet random parameters (hashed by cell)
+    TBL = 4096
+    f_jit = rng.uniform(0.15, 0.85, (TBL, 2)).astype(np.float32)
+    f_alpha = np.radians(a_lo + (a_hi - a_lo) * rng.random(TBL) ** 0.8)
+    f_phi = rng.uniform(0, 2 * np.pi, TBL)
+    f_len = np.exp(rng.normal(0, 0.6, TBL)) * args.streak * W * np.where(rng.random(TBL) < 0.5, 1, -1)
+    f_len[rng.random(TBL) < args.flat] = 0.0
+    f_psi = rng.normal(0, 0.5, TBL)                               # deviation of the flute from the swirl direction
+    f_rand = rng.uniform(0, 2 * np.pi, TBL)
+    wav_dir = rng.uniform(0, 2 * np.pi, 6)
+    wav_k = 2 * np.pi / (args.wavy_scale * W * rng.uniform(0.5, 1.8, 6))
+    wav_ph = rng.uniform(0, 2 * np.pi, 6)
+    wav_w = rng.uniform(0.5, 1.5, 6)
+    wav_a = math.tan(math.radians(args.wavy)) / np.sqrt(6) * rng.uniform(0.6, 1.4, 6)
+    sh_ph = rng.uniform(0, 2 * np.pi, (2, 4))
 
     def shake_at(t):
-        """Handheld shake: 4 harmonics per axis (x, y, roll)."""
-        o = np.zeros(3)
-        for a in range(3):
+        o = np.zeros(2)
+        for a in range(2):
             for h in range(4):
-                f = (0.6, 1.7, 3.9, 8.3)[h]
-                o[a] += math.sin(t * f * 2 * math.pi * 0.35 + shake_ph[a, h]) / (1 + h) ** 1.2
-        return o * np.array([args.shake * W, args.shake * W, args.shake * 2.5])
+                o[a] += math.sin(t * (0.6, 1.7, 3.9, 8.3)[h] * 2.2 + sh_ph[a, h]) / (1 + h) ** 1.2
+        return o * args.shake * W
 
     Y, X = np.mgrid[0:H, 0:W].astype(np.float32)
-    H2, W2 = H // 2, W // 2
-    Y2, X2 = np.mgrid[0:H2, 0:W2].astype(np.float32)
+    Xf, Yf = X.ravel(), Y.ravel()
+    cx0, cy0 = W / 2, H / 2
+    # pixel ray directions (pinhole at the aperture centre)
+    ddx = (Xf - cx0) / fpx
+    ddy = (Yf - cy0) / fpx
+    inv = 1 / np.sqrt(ddx * ddx + ddy * ddy + 1)
+    ddx, ddy, ddz = ddx * inv, ddy * inv, inv
+    Q = 4                                                          # coverage maps at quarter resolution
+    pad_q = int(math.ceil(rho / Q)) + 2
+    Hq, Wq = H // Q + 1, W // Q + 1
+    yq, xq = np.mgrid[-pad_q:Hq + pad_q, -pad_q:Wq + pad_q].astype(np.float32)
+    xq, yq = xq * Q + Q / 2, yq * Q + Q / 2
+    rq = rho / Q
+    ky, kx = np.mgrid[-int(rq) - 1:int(rq) + 2, -int(rq) - 1:int(rq) + 2].astype(np.float32)
+    disc = np.clip(rq - np.hypot(kx, ky) + 0.5, 0, 1)
+    disc /= disc.sum()
+    sig = np.linspace(-1, 1, args.taps)
+    tw = np.sqrt(np.clip(1 - sig * sig, 0, 1)) + 0.15              # chord length of the aperture disc
+    tw /= tw.sum()
+    band_j = (rng.permutation(args.taps) / max(args.taps - 1, 1) - 0.5) * 0.7   # wavelength jitter inside a band
+    ign = np.mod(52.9829189 * np.mod(0.06711056 * Xf + 0.00583715 * Yf, 1.0), 1.0).astype(np.float32)
+    PADX, PADY = W, H                                              # scene outside the frame: mirrored
 
     f_lo, f_hi = 0, n_frames
     if args.range and not still:
@@ -281,207 +217,181 @@ def main():
                 fr = np.asarray(im, np.float32)[oy:oy + H, ox:ox + W] / 255
         else:
             fr = vslib.procedural_texture(W, H, t)[..., :3]
-        img = np.clip(fr, 0, 1).astype(np.float32) ** 2.2                       # linear light
-
-        # ---- shake (camera moves over the prism plate)
+        # ---- scene radiance: linear light with highlight headroom restored
+        lin = np.clip(fr, 0, 1).astype(np.float32) ** 2.2
+        lum = vslib.luminance(lin)
+        hl = np.clip((lum - 0.45) / 0.55, 0, 1)
+        scene = lin * (1 + args.hdr * hl ** 3)[..., None]
+        # camera shake during the exposure: the scene smears along the shake velocity
         sk = shake_at(t)
-        cr, sr_ = math.cos(sk[2]), math.sin(sk[2])
-        Xs = W / 2 + cr * (X - W / 2) - sr_ * (Y - H / 2) + sk[0]
-        Ys = H / 2 + sr_ * (X - W / 2) + cr * (Y - H / 2) + sk[1]
+        vel = (shake_at(t + 0.5 / args.fps) - shake_at(t - 0.5 / args.fps)) * args.shutter
+        if abs(vel[0]) + abs(vel[1]) >= 1.5:
+            acc = np.zeros_like(scene)
+            for j in range(7):
+                u = j / 6 - 0.5
+                acc += np.roll(scene, (int(round(vel[1] * u)), int(round(vel[0] * u))), (0, 1))
+            scene = acc / 7
+        if args.show == "source":
+            out = vslib.tonemap(scene, args.exposure) ** (1 / 2.2)
+        else:
+            padded = np.pad(scene, ((PADY, PADY), (PADX, PADX), (0, 0)), mode="symmetric")
+            Hp, Wp = padded.shape[:2]
+            chans = [np.ascontiguousarray(padded[..., c]).ravel() for c in range(3)]
 
-        # water flow: the prism borders sway and drift like a slow liquid surface
-        # (two-stage domain-warped fBm + travelling swells, on a coarse grid, upsampled)
-        if args.flow > 0:
-            st = 6
-            xl, yl = Xs[::st, ::st] / W * args.flow_scale, Ys[::st, ::st] / W * args.flow_scale
+            # ---- crystal pose (hand-held)
             tf = t * args.flow_speed
-            qx = vslib.fbm(perlin, xl + 0.6 * tf, yl, np.full_like(xl, tf), octaves=2)
-            qy = vslib.fbm(perlin, xl + 5.2, yl - 0.4 * tf, np.full_like(xl, tf + 3.0), octaves=2)
-            rx = vslib.fbm(perlin, 1.7 * xl + 1.8 * qx + 0.8 * tf + 1.7, 1.7 * yl + 1.8 * qy,
-                           np.full_like(xl, 1.3 * tf + 6.0), octaves=3, gain=0.35)
-            ry = vslib.fbm(perlin, 1.7 * xl + 1.8 * qx + 8.3, 1.7 * yl + 1.8 * qy - 0.6 * tf,
-                           np.full_like(xl, 1.3 * tf + 9.0), octaves=3, gain=0.35)
-            sw_x = np.zeros_like(xl)
-            sw_y = np.zeros_like(xl)
-            for wi in range(3):                                      # slow swells crossing the frame
-                ang_w = swell_dir[wi]
-                ph_w = (xl * math.cos(ang_w) + yl * math.sin(ang_w)) * swell_k[wi] - t * swell_w[wi] * args.flow_speed * 8
-                sw_x += np.sin(ph_w) * math.cos(ang_w) / (wi + 1)
-                sw_y += np.sin(ph_w) * math.sin(ang_w) / (wi + 1)
-            fx = (0.6 * qx + rx) + args.ripple * sw_x
-            fy = (0.6 * qy + ry) + args.ripple * sw_y
-            up = lambda a: np.asarray(Image.fromarray(a.astype(np.float32)).resize(
-                (a.shape[1] * st, a.shape[0] * st), Image.BICUBIC))[:H, :W]
-            wx, wy = up(fx) * args.flow * W, up(fy) * args.flow * W
-            Xp, Yp = Xs + wx, Ys + wy
-        else:
-            wx = wy = 0.0
-            Xp, Yp = Xs, Ys
-        # ---- prism plates
-        sharp = np.zeros((H, W, 3), np.float32)
-        edge_glint = np.zeros((H, W), np.float32)
-        cellvis = np.zeros((H, W, 3), np.float32)
-        for pi_, pl in enumerate(plates):
-            ang = pang[pi_] + args.spin * t * (1 if pi_ % 2 == 0 else -0.7)
-            shift = (math.cos(pdir[pi_]) * args.drift * W * t, math.sin(pdir[pi_]) * args.drift * W * t)
-            cid, cx, cy, lx, ly, e, nx, ny = pl.cells(Xp, Yp, ang, shift)
-            th = pl.rot[cid] + 0.2 * np.sin(t * 0.25 + pl.ph[cid, 0])
-            z = pl.zoom[cid] / args.zoom
-            ct, st = np.cos(th), np.sin(th)
-            lx_f = lx * pl.flip[cid]
-            mx = (ct * lx_f - st * ly) * z
-            my = (st * lx_f + ct * ly) * z
-            osc = 0.8 + 0.2 * np.sin(t * 0.25 + pl.ph[cid, 1])
-            bx = W / 2 + (cx - W / 2) / args.zoom + pl.off[cid, 0] * osc
-            by = H / 2 + (cy - H / 2) / args.zoom + pl.off[cid, 1] * osc
-            bx = bx + wx * args.content_flow
-            by = by + wy * args.content_flow
-            acc = np.zeros((H, W, 3), np.float32)
-            edge_w = e ** 3 * args.edge_dispersion * W
-            for k, w in zip(ks, sw):
-                s_ = 1 + args.dispersion * k
-                acc += bilerp(img, bx + mx * s_ + nx * edge_w * k, by + my * s_ + ny * edge_w * k) * w
-            # cut-glass facet: tilt gradient + bright bevel at the prism edges
-            tilt = (lx * pl.light[cid, 0] + ly * pl.light[cid, 1]) / pl.size
-            shade = pl.gain[cid] * (1 + args.facet * tilt * 2)
-            bev = np.clip((e - 0.84) / 0.16, 0, 1) ** 2 * args.bevel * pl.bev[cid] * \
-                (0.6 + 0.4 * np.sin(t * 0.8 + pl.ph[cid, 2]))
-            lum_here = vslib.luminance(acc)
-            layer = acc * np.clip(shade, 0.2, None)[..., None] + (bev * (0.25 + lum_here))[..., None] * \
-                np.array([1.0, 0.98, 0.95], np.float32)
-            sharp += layer * pw[pi_]
-            # light concentrated on the prism edges (all cells, thin) -> source of the glints
-            edge_glint += np.clip((e - 0.9) / 0.1, 0, 1) ** 1.5 * (0.2 + lum_here) * (0.5 + pl.bev[cid])
-            if args.show == "cells":
-                cellvis += np.stack([np.cos(cid * 0.37), np.sin(cid * 0.71), e], -1).astype(np.float32) * 0.5 + 0.25
+            th = 0.3 + args.spin * t
+            cth, sth = math.cos(th), math.sin(th)
+            drx, dry = args.drift * W * t * 0.8, args.drift * W * t * 0.6
+            tilt = math.tan(math.radians(args.tilt))
+            tlx = tilt * (math.sin(tf * 1.3 + 0.5) + 0.5 * math.sin(tf * 2.9 + 2.0)) / 1.5
+            tly = tilt * (math.cos(tf * 1.1 + 1.0) + 0.5 * math.sin(tf * 3.3 + 4.0)) / 1.5
+            swx = W * (0.5 + 0.22 * math.sin(tf * 0.9 + 1.0))       # centre of the fluted cut
+            swy = H * (0.5 + 0.2 * math.cos(tf * 0.7 + 2.0))
 
-        # ---- light: highlights become HDR light sources
-        lum = vslib.luminance(sharp)
-        lights = sharp * (np.clip(lum - args.threshold ** 2.2, 0, None) /
-                          np.maximum(lum, 1e-4))[..., None] * args.light_gain
-        hdr = sharp + lights
+            # ---- facet labels on the crystal (quarter res, padded by the aperture radius)
+            qx = cth * (xq - cx0 - drx) + sth * (yq - cy0 - dry)
+            qy = -sth * (xq - cx0 - drx) + cth * (yq - cy0 - dry)
+            gx0, gy0 = np.floor(qx / S).astype(np.int64), np.floor(qy / S).astype(np.int64)
+            best = np.full(qx.shape, np.inf, np.float32)
+            lab = np.zeros(qx.shape, np.int64)
+            seedx = np.zeros(qx.shape, np.float32)
+            seedy = np.zeros(qx.shape, np.float32)
+            for dj in (-1, 0, 1):
+                for di in (-1, 0, 1):
+                    gx, gy = gx0 + di, gy0 + dj
+                    hid = np.abs((gx * 73856093) ^ (gy * 19349663) ^ (args.seed * 83492791)) % TBL
+                    px, py = (gx + f_jit[hid, 0]) * S, (gy + f_jit[hid, 1]) * S
+                    d = (qx - px) ** 2 + (qy - py) ** 2
+                    m = d < best
+                    best = np.where(m, d, best)
+                    lab = np.where(m, hid, lab)
+                    seedx = np.where(m, px, seedx)
+                    seedy = np.where(m, py, seedy)
 
-        if args.show in ("sharp", "cells", "light"):
-            out = {"sharp": sharp ** (1 / 2.2), "cells": cellvis, "light": np.clip(lights, 0, 1) ** (1 / 2.2)}[args.show]
-        else:
-            # ---- lens: polygon bokeh with breathing focus (half res, FFT)
-            breath = 0.5 + 0.5 * math.sin(t * args.breath_speed * 2 * math.pi + 1.3)
-            defocus = 1 - args.focus_breath * breath ** 3                       # mostly soft, briefly crisp
-            hdr2 = vslib.downsample(hdr, 2) if H % 2 == 0 and W % 2 == 0 else hdr[::2, ::2]
-            lt2 = vslib.downsample(lights, 2) if H % 2 == 0 and W % 2 == 0 else lights[::2, ::2]
-            hdr2 = hdr2[:H2, :W2]
-            lt2 = lt2[:H2, :W2]
-            r_soft = max(0.6, args.bokeh * W2 * defocus)
-            ang_k = 15 + 8 * math.sin(t * 0.3)
-            soft = vslib.fft_convolve(hdr2, poly_kernel(r_soft, args.blades, ang_k, rim=0.0, soft=0.6))
-            r_big = max(1.0, args.bokeh_big * W2 * (0.35 + 0.65 * defocus))
-            big = vslib.fft_convolve(lt2, poly_kernel(r_big, args.blades, ang_k, rim=0.0, soft=0.7))
-            # ---- shake blur: average along the shake velocity during the shutter
-            v = (shake_at(t + 0.5 / args.fps) - shake_at(t - 0.5 / args.fps)) * args.motion_blur
-            da = 0.6 + 0.9 * math.sin(t * 0.21) + 0.4 * math.sin(t * 0.53 + 1)       # constant drag direction
-            v = v + np.array([math.cos(da), math.sin(da), 0.0]) * args.smear * W
-            comb = soft + big * 0.8
-            # light trails: highlights smeared along a slowly turning direction (long-exposure drag)
-            if args.trail > 0:
-                ta = 0.6 + 0.9 * math.sin(t * 0.21) + 0.4 * math.sin(t * 0.53 + 1)
-                tdx, tdy = math.cos(ta), math.sin(ta)
-                Lt = args.trail * W2
-                tr = np.zeros_like(lt2)
-                for j in range(12):
-                    u = j / 11
-                    tr += bilerp(lt2, X2 - tdx * Lt * u, Y2 - tdy * Lt * u) * (1 - u)
-                comb = comb + tr / 6 * 0.9
-            # point glints -> crisp polygon bokeh discs in 3 sizes (depth layers)
-            if args.glints > 0:
-                gx = (glx * W2 + sk[0] / 2 + glv[:, 0] * t * W2 * 0.02) % W2
-                gy = (gly * H2 + sk[1] / 2 + glv[:, 1] * t * H2 * 0.02) % H2
-                gix, giy = gx.astype(np.int64), gy.astype(np.int64)
-                base_l = vslib.luminance(hdr2)[giy, gix]
-                tw = np.clip(np.sin(t * glf + glp), 0, 1) ** 4
-                val = np.clip(base_l - 0.25, 0, None) ** 1.5 * tw * args.glint_gain
-                gcol = hdr2[giy, gix] / np.maximum(base_l, 1e-3)[:, None]
-                for b in range(3):
-                    m = glb == b
-                    imp = np.zeros((H2, W2, 3), np.float32)
-                    np.add.at(imp, (giy[m], gix[m]), gcol[m] * val[m, None] * (b + 1) ** 2 * 40)
-                    rad = args.bokeh_big * W2 * (0.25, 0.5, 0.9)[b] * (0.5 + 0.5 * defocus)
-                    comb = comb + vslib.fft_convolve(imp, poly_kernel(rad, args.blades, ang_k, rim=0.0, soft=0.6))
-            if abs(v[0]) + abs(v[1]) > 0.5:
-                mb = np.zeros_like(comb)
-                taps = 15
-                for j in range(taps):
-                    u = j / (taps - 1) - 0.5
-                    mb += bilerp(comb, X2 - v[0] / 2 * u, Y2 - v[1] / 2 * u)
-                comb = mb / taps
-            comb_up = np.stack([np.asarray(Image.fromarray(comb[..., c].astype(np.float32)).resize((W, H), Image.BICUBIC))
-                                for c in range(3)], -1)
-            sharp_mix = (1 - defocus) * 0.5                                    # never fully crisp
-            out = hdr * sharp_mix + comb_up * (1 - sharp_mix)
-            # organic shimmer: bright fine details of the prism light, gated by a fast-moving flicker field,
-            # smeared a little along the drag and split into rainbow -> glints that come from the light itself
-            if args.shimmer > 0:
-                Lh = vslib.luminance(hdr)
-                hp = np.clip(Lh - vslib.box_blur(Lh[..., None], max(2, W // 70))[..., 0] * 1.05, 0, None)
-                st3 = 3
-                xs3, ys3 = X[::st3, ::st3] / W * args.shimmer_scale, Y[::st3, ::st3] / W * args.shimmer_scale
-                n1 = vslib.fbm(perlin, xs3 + t * 0.9, ys3 - t * 0.6, np.full_like(xs3, t * 1.7 + 20), octaves=3)
-                gate = np.clip((n1 - 0.15) * 4, 0, 1) ** 2
-                gate = np.asarray(Image.fromarray(gate.astype(np.float32)).resize(
-                    (gate.shape[1] * st3, gate.shape[0] * st3), Image.BILINEAR))[:H, :W]
-                gcol = hdr / np.maximum(Lh, 1e-3)[..., None]
-                Lb = vslib.box_blur(Lh[..., None], max(4, W // 30))[..., 0]
-                bright = np.clip((Lb - 0.35) / 0.5, 0, 1) ** 1.5                 # glints live on the light, not everywhere
-                g = ((edge_glint * 1.5 + hp * 2.0) * gate * (0.25 + bright))[..., None] * (0.5 + 0.5 * gcol)
-                g2 = vslib.downsample(g, 2)[:H2, :W2] if H % 2 == 0 and W % 2 == 0 else g[::2, ::2]
-                Ls = args.smear * W2 * 3.0 + 4
-                gs = np.zeros_like(g2)
-                # per-pixel streak direction: follows the water flow, biased by the drag -> swirling wisps
-                if isinstance(wx, np.ndarray):
-                    fdx, fdy = wx[::2, ::2][:H2, :W2], wy[::2, ::2][:H2, :W2]
-                    fdx, fdy = -fdy, fdx                                         # along the swirl, not across
+            # ---- waviness of the glass: slope w(u) and its Jacobian (analytic sum of plane waves)
+            wxs = np.zeros(W * H, np.float32)
+            wys = np.zeros(W * H, np.float32)
+            j11 = np.zeros(W * H, np.float32)
+            j12 = np.zeros(W * H, np.float32)
+            j22 = np.zeros(W * H, np.float32)
+            for m_ in range(6):
+                kxm, kym = wav_k[m_] * math.cos(wav_dir[m_]), wav_k[m_] * math.sin(wav_dir[m_])
+                phs = kxm * Xf + kym * Yf + wav_ph[m_] + tf * wav_w[m_] * 2.0
+                c_, s_ = np.cos(phs), np.sin(phs)
+                ux, uy = math.cos(wav_dir[m_]), math.sin(wav_dir[m_])
+                wxs += wav_a[m_] * ux * c_
+                wys += wav_a[m_] * uy * c_
+                j11 -= wav_a[m_] * ux * kxm * s_
+                j12 -= wav_a[m_] * ux * kym * s_
+                j22 -= wav_a[m_] * uy * kym * s_
+
+            out_acc = np.zeros((W * H, 3), np.float32)
+            lost = np.zeros(W * H, np.float32)                       # light removed by Fresnel reflection
+            cov_vis = np.zeros((W * H, 3), np.float32)
+            for hid in np.unique(lab):
+                cq = vslib.fft_convolve((lab == hid).astype(np.float32)[..., None], disc)[..., 0]
+                cq = cq[pad_q:pad_q + Hq, pad_q:pad_q + Wq]
+                if cq.max() < 0.01:
+                    continue
+                ys_, xs_ = np.nonzero(cq > 0.004)
+                y0b, y1b = max(0, ys_.min() * Q - Q), min(H, (ys_.max() + 2) * Q)
+                x0b, x1b = max(0, xs_.min() * Q - Q), min(W, (xs_.max() + 2) * Q)
+                if y1b <= y0b or x1b <= x0b:
+                    continue
+                bx, by = X[y0b:y1b, x0b:x1b].ravel(), Y[y0b:y1b, x0b:x1b].ravel()
+                cov = tap(cq.ravel(), Wq, Hq, (bx - Q / 2) / Q, (by - Q / 2) / Q)
+                sel = cov > 0.004
+                if not sel.any():
+                    continue
+                idx = (by[sel].astype(np.int64) * W + bx[sel].astype(np.int64))
+                cov = cov[sel]
+                px_, py_ = Xf[idx], Yf[idx]
+                # facet seed in screen coordinates
+                m0 = lab == hid
+                sqx, sqy = float(seedx[m0][0]), float(seedy[m0][0])
+                scx = cx0 + drx + cth * sqx - sth * sqy
+                scy = cy0 + dry + sth * sqx + cth * sqy
+                # smear axis e(u): flutes radiate from the swirl centre -> the slope varies around it
+                if args.flute == "swirl":
+                    ex, ey = -(py_ - swy), (px_ - swx)
+                    nrm = np.sqrt(ex * ex + ey * ey) + 1e-3
+                    ex, ey = ex / nrm, ey / nrm
+                    cps, sps = math.cos(f_psi[hid]), math.sin(f_psi[hid])
+                    ex, ey = cps * ex - sps * ey, sps * ex + cps * ey
                 else:
-                    fdx = np.zeros((H2, W2), np.float32)
-                    fdy = fdx
-                nrm = np.sqrt(fdx ** 2 + fdy ** 2) + 1e-6
-                ddx = fdx / nrm + 0.5 * math.cos(da)
-                ddy = fdy / nrm + 0.5 * math.sin(da)
-                nrm = np.sqrt(ddx ** 2 + ddy ** 2) + 1e-6
-                ddx, ddy = ddx / nrm, ddy / nrm
-                for j in range(13):
-                    u = j / 12 - 0.5
-                    smp = np.stack([bilerp(g2[..., c:c + 1], X2 - ddx * Ls * u + (c - 1) * ddx * 1.2,
-                                           Y2 - ddy * Ls * u + (c - 1) * ddy * 1.2)[..., 0]
-                                    for c in range(3)], -1)
-                    gs += smp * (1 - abs(u))
-                gs = vslib.box_blur(gs / 6.5, 1)
-                gs_up = np.stack([np.asarray(Image.fromarray(gs[..., c].astype(np.float32)).resize((W, H), Image.BICUBIC))
-                                  for c in range(3)], -1)
-                out = out + gs_up * args.shimmer
-            # tiny star sparkles (optional, off by default: reads artificial) on the bright areas (not defocused)
-            if args.sparkles > 0:
-                n_sp = min(args.sparkles, args.glints)
-                sx = np.clip(((glx[:n_sp] * W2 + sk[0] / 2 + glv[:n_sp, 0] * t * W2 * 0.02) % W2) * 2, 0, W - 1)
-                sy = np.clip(((gly[:n_sp] * H2 + sk[1] / 2 + glv[:n_sp, 1] * t * H2 * 0.02) % H2) * 2, 0, H - 1)
-                six, siy = sx.astype(np.int64), sy.astype(np.int64)
-                bl = vslib.luminance(comb_up)[siy, six]
-                pulse = np.clip(np.sin(t * glf[:n_sp] * 2.2 + glp[:n_sp] * 3), 0, 1) ** 16
-                amp = np.clip(bl - 0.3, 0, None) * pulse * args.sparkle_gain * 60
-                imp = np.zeros((H, W, 3), np.float32)
-                np.add.at(imp, (siy, six), sp_col[:n_sp] * amp[:, None])
-                out = out + vslib.fft_convolve(imp, star_k)
-            # bloom on the lights
-            hi = np.clip(out - 0.9, 0, None)
-            out = out + vslib.soft_bloom(hi, radii=(3, 10, 28), weights=(0.5, 0.4, 0.3), core=0.0) * 0.6
-            out = vslib.tonemap(out, args.exposure * 1.15)
-            out = np.clip((out - 0.5) * args.contrast + 0.5, 0, None)
-            l_ = vslib.luminance(out)[..., None]
-            out = l_ + (out - l_) * args.saturation
-            out = out * (1 - args.pearl) + args.pearl * np.array([0.93, 0.92, 0.9], np.float32) * (0.5 + 0.5 * l_)
-            out = out * (1 + args.warmth * np.array([1.0, 0.3, -0.7], np.float32))
-            vig = 1 - 0.25 * (((X / W - 0.5) * 1.3) ** 2 + ((Y / H - 0.5) * 1.1) ** 2)
-            out = out * vig[..., None]
-            if args.grain > 0:
-                out = out + np.random.default_rng(fi).normal(0, args.grain, (H, W, 1)).astype(np.float32)
+                    ex = np.full(px_.shape, math.cos(f_rand[hid]), np.float32)
+                    ey = np.full(px_.shape, math.sin(f_rand[hid]), np.float32)
+                # exit-face slope: wedge (rotating with the crystal) + flute curvature + waviness + hand tilt
+                phi = f_phi[hid] + th
+                ta = math.tan(f_alpha[hid])
+                kap = f_len[hid] / (rho * (n_d - 1) * fpx)            # slope change per pixel across the facet
+                along = (px_ - scx) * ex + (py_ - scy) * ey
+                gxs = ta * math.cos(phi) + kap * along * ex + wxs[idx] + tlx
+                gys = ta * math.sin(phi) + kap * along * ey + wys[idx] + tly
+                n2i = 1 / np.sqrt(gxs * gxs + gys * gys + 1)
+                n2x, n2y, n2z = gxs * n2i, gys * n2i, -n2i
+                n1i = 1 / math.sqrt(tlx * tlx + tly * tly + 1)
+                n1x, n1y, n1z = tlx * n1i, tly * n1i, -n1i
+                dx_, dy_, dz_ = ddx[idx], ddy[idx], ddz[idx]
+                pos = []
+                trans = None
+                for ci, n in enumerate(n_rgb):
+                    ax, ay, az, c1i, c1t, _ = refract(dx_, dy_, dz_, n1x, n1y, n1z, 1 / n)
+                    bx2, by2, bz2, c2i, c2t, tir = refract(ax, ay, az, n2x, n2y, n2z, n)
+                    if tir.any():                                        # total internal reflection: mirrored ghost
+                        dn = ax * n2x + ay * n2y + az * n2z
+                        rx, ry, rz = ax - 2 * dn * n2x, ay - 2 * dn * n2y, az - 2 * dn * n2z
+                        bx2 = np.where(tir, rx, bx2)
+                        by2 = np.where(tir, ry, by2)
+                        bz2 = np.where(tir, np.abs(rz) + 0.2, bz2)
+                    bz2 = np.maximum(bz2, 0.15)
+                    pos.append((PADX + cx0 + fpx * bx2 / bz2 + sk[0], PADY + cy0 + fpx * by2 / bz2 + sk[1]))
+                    if ci == 1:
+                        r1 = fresnel(1.0, n, c1i, c1t)
+                        r2 = np.where(tir, 0.0, fresnel(n, 1.0, c2i, c2t))
+                        trans = (1 - r1) * (1 - r2)
+                # astigmatic smear: the deviation changes across the aperture by (n-1) f rho (kappa e e^T + Dw) e
+                jx = j11[idx] * ex + j12[idx] * ey
+                jy = j12[idx] * ex + j22[idx] * ey
+                vx = f_len[hid] * ex / (n_d - 1) + fpx * rho * jx
+                vy = f_len[hid] * ey / (n_d - 1) + fpx * rho * jy
+                dbx, dby = pos[2][0] - pos[0][0], pos[2][1] - pos[0][1]   # dispersion vector (R -> B)
+                col = np.zeros((len(idx), 3), np.float32)
+                dith = (ign[idx] - 0.5) * (2.0 / args.taps)            # per-pixel offset: bands -> fine grain
+                for k in range(args.taps):
+                    for ci in range(3):
+                        s_ = (sig[k] + dith) * (n_rgb[ci] - 1)
+                        col[:, ci] += tw[k] * tap(chans[ci], Wp, Hp,
+                                                  pos[ci][0] + s_ * vx + band_j[k] * dbx * 0.5,
+                                                  pos[ci][1] + s_ * vy + band_j[k] * dby * 0.5)
+                wgt = (cov * trans)[:, None]
+                out_acc[idx] += col * wgt                              # idx is unique within a facet
+                lost[idx] += cov * (1 - trans)
+                if args.show == "coverage":
+                    hue = np.array([0.5 + 0.5 * math.cos(hid * 1.7), 0.5 + 0.5 * math.cos(hid * 2.9 + 2),
+                                    0.5 + 0.5 * math.cos(hid * 4.1 + 4)], np.float32)
+                    cov_vis[idx] += cov[:, None] * hue
+
+            if args.show == "coverage":
+                out = cov_vis.reshape(H, W, 3)
+            else:
+                img = out_acc.reshape(H, W, 3)
+                # veiling glare: reflected light bounces inside crystal and lens and returns as a soft veil
+                if args.glare > 0:
+                    small = vslib.downsample(scene[:H // 8 * 8, :W // 8 * 8], 8)
+                    veil = vslib.box_blur(vslib.box_blur(small, max(2, small.shape[1] // 6)), max(2, small.shape[1] // 8))
+                    veil = np.stack([np.asarray(Image.fromarray(veil[..., c]).resize((W, H), Image.BICUBIC))
+                                     for c in range(3)], -1)
+                    img = img + veil * lost.reshape(H, W, 1) * args.glare
+                if args.bloom > 0:                                        # lens halation of the highlights
+                    hi = np.clip(img - 1.0, 0, None)
+                    img = img + vslib.soft_bloom(hi, radii=(2, 8, 24), weights=(0.5, 0.35, 0.25), core=0.0) * args.bloom
+                # natural vignetting (cos^4) and sensor response
+                img = img * (ddz.reshape(H, W, 1) ** 4)
+                out = vslib.tonemap(img, args.exposure) ** (1 / 2.2)
+                if args.grain > 0:
+                    out = out + np.random.default_rng(fi).normal(0, args.grain, (H, W, 1)).astype(np.float32)
         out8 = vslib.to_uint8(out)
         if still:
             Image.fromarray(out8).save(args.out)

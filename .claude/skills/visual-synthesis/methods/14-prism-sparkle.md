@@ -1,38 +1,62 @@
-# 14 Prism sparkle (prism lattice → polygon light → lens bokeh + shake)
+# 14 Prism sparkle (physically based "prisming")
 
-The footage dissolves into light. Prism plates of hexagonal and square cells each show a far-displaced, rotated, zoomed patch of the picture, so the original is no longer recognisable; only polygons of light remain. The cells are cut like glass, with a facet tilt and bright bevels, and every edge splits into rainbow fringes. Then everything is filmed with a defocused, handheld macro lens:
-- highlights open into polygon bokeh discs (hexagon, square or octagon iris)
-- the focus breathes in and out
-- the frame shakes and smears
+Footage shot through a hand-held cut crystal held right in front of the lens. The scene dissolves into overlapping, softly cross-fading ghost images with silky light streaks, thin bright filaments, rainbow fringes and a pearly veil.
 
-Script: `scripts/prism_sparkle.py` · Reference: a Pinterest prism-light clip. User feedback that shaped it:
-- v2: "until the original is unrecognisable, light as squares and hexagons, plus lens bokeh and shake".
-- v3: "the borders should flow slowly like water".
-- v4: "I don't want to see hexagons; defocus from the start; more shake; more sparkle; crosses and bokeh discs look artificial".
+Script: `scripts/prism_sparkle.py` · Reference: a Pinterest prism-light clip.
 
-## What must happen → flags
-| Step | Code | TD equivalent |
+**This method is an optics simulation, not a filter stack.** Four filter-stack versions (Voronoi displace + blur + overlays) were rejected by the user as "not reaching the texture". The look only appeared once the real optical layout was simulated. If a prism / crystal / glass look is asked for, start from the physics below.
+
+## Optics survey — what actually happens in prism photography
+
+| Phenomenon | Cause | Term in the renderer |
 |---|---|---|
-| Prism plates | `--layers "hex:0.24,square:0.14,hex:0.075"` (kind:cell size × width). Each cell looks `--refract 0.28` × width away, with zoom `--cell-zoom`, rotation `--cell-rot` and a random mirror. `--zoom 1.8` shows texture, not objects | GLSL hex/square grid → Displace TOP, 3 plates → Composite |
-| Plates move | Slide with `--drift 0.02` and counter-rotate with `--spin 0.02`, both slow | Transform TOP |
-| Water flow of the borders | The cell borders sway and drift like a slow liquid surface. A two-stage domain-warped fBm (2 octaves, then 3 at gain 0.35, so the curves are large rather than crinkly) plus 3 travelling swells is computed on a coarse grid and upsampled: `--flow 0.07 --flow-scale 0.8 --flow-speed 0.12 --ripple 0.25`. The refracted picture flows along with it (`--content-flow 0.4`) | Noise TOP (2–3 harmonics, slow time) → Displace TOP before the cell GLSL |
-| Cut glass | facet tilt shading `--facet`, bright bevel edges on a random subset of cells (`--bevel`), twinkling | Ramp × Edge TOP |
-| Dispersion | `--spectral 6` wavelengths, `--dispersion 0.2`, plus extra split at prism edges `--edge-dispersion` | per-channel Displace |
-| Light | highlights above `--threshold` boosted to HDR (`--light-gain`) | Level → Threshold → Add |
-| Bokeh (ボケ) | Defocus from the start and never fully crisp: `--bokeh 0.06 --focus-breath 0.2`, and the sharp share stays ≤ 50 %. The aperture is round with soft edges (`--blades 0`; 6/4/8 for polygon irises), applied via FFT at half res. The lights open into big soft discs (`--bokeh-big`). Uniform disc glints (`--glints`) are off by default because they read as artificial | Bokeh / Luma Blur TOP, Depth of Field |
-| Glints (きらめき) | Organic shimmer: light concentrated on the prism edges plus the bright fine detail of the light, gated by a fast-moving flicker field (`--shimmer 2.6 --shimmer-scale 9`) and limited to bright areas. Each glint is streaked along a per-pixel direction that follows the water flow and the drag, with a slight rainbow split, so they read as swirling feather-like wisps. Star crosses (`--sparkles`) are off by default (artificial) | GLSL edge mask × Noise TOP gate → Directional Blur (flow-driven) |
-| Shake (ブレ) | 4-harmonic handheld shake on x, y and roll (`--shake 0.03`). Motion blur over 3 frames of shake (`--motion-blur 3`, 15 taps) plus a constant drag smear in a slowly turning direction (`--smear 0.02`). The highlights also leave light trails (`--trail 0.06`) | Transform TOP (Noise CHOP) + Directional Blur + Feedback |
-| Grade | tonemap `--exposure 1.7`, `--contrast`, `--saturation 0.55`, `--pearl 0.2` silver lift, `--warmth`, bloom, vignette, `--grain` | Level / HSV Adjust / Bloom |
+| Shifted, overlapping ghost images | Each facet is a thin prism. Snell's law at the entry and exit face deviates the view by about (n − 1)·α for wedge angle α. A 20° wedge of n = 1.78 glass shifts the view ~500 px at 1080 px width | Exact vector refraction twice per facet and pixel (`refract`), `--wedge 5,24` |
+| Soft borders but sharp content | The lens is focused on the scene and the crystal is centimetres from the lens. A pixel collects light through every facet its aperture cone touches. This is the key difference from a blur filter: the facet outlines are defocused, the scene is not | Coverage of facet *f* = facet mask ∗ aperture disc (FFT at ¼ res), `--aperture 0.13`, `--facet 0.27` |
+| Rainbow fringes | The refractive index depends on wavelength. Sellmeier equation: n² − 1 = Σ Bᵢλ²/(λ² − Cᵢ). Blue is deviated more than red, and the fringe width grows with the deviation | Schott coefficients for `--glass bk7 \| f2 \| sf11`. R, G, B bands at 610 / 545 / 465 nm are traced separately, with the wavelength jittered inside each band |
+| Light streaks, feather-like wisps | Facets are curved (flutes) and hand-made glass is wavy, so the deviation differs across the aperture (astigmatism). Every scene point smears into a line of length ≈ aperture × curvature × (n − 1). Small HDR highlights become thin bright filaments | Smear vector v = (n − 1)·f·ρ·(κ e eᵀ + Dw)·e, sampled with `--taps 17` aperture samples (chord-weighted, dithered). `--streak`, `--flat`, `--flute swirl`, `--wavy` |
+| Mirrored ghosts | Total internal reflection where the exit angle exceeds the critical angle (34° for SF11) | TIR mask → reflected ray |
+| Pearly, silvery veil | Fresnel reflection at both faces (8 % each at normal incidence for n = 1.78, more at grazing angles). The lost light returns as veiling glare | Unpolarised Fresnel transmittance per pixel; `--glare` |
+| Sparkle | Speculars are far brighter than white in the footage. Smeared and dispersed, they stay bright | `--hdr 10` restores highlight headroom before tracing |
+| Slow water-like motion | The hand turns, drifts and tilts the crystal; the waviness phases evolve | `--spin --drift --tilt --flow-speed` |
+| Shake blur | The camera moves during the exposure | `--shake`, `--shutter` (frames) |
+| Vignetting, halation | cos⁴ falloff, lens bloom | built in, `--bloom` |
 
-Stages: `--show sharp` (prism plates, no lens), `--show light` (what becomes bokeh), `--show cells`. A still at time t: `--out x.png --at 2`.
+Glass numbers (printed at start-up):
+
+| Glass | n_d | n_B − n_R | R–B fringe for a 24° wedge |
+|---|---|---|---|
+| BK7 crown | 1.517 | 0.008 | ~6 px |
+| F2 flint | 1.620 | 0.018 | ~13 px |
+| SF11 dense flint (default) | 1.785 | 0.032 | ~25 px |
+
+Fringe widths are for 1080 px width and a 40° lens.
+
+## Layout and units
+- Pinhole camera with vertical `--fov 40` (a ~50 mm lens); f = (H/2)/tan(fov/2) in pixels.
+- The crystal is a plate: a flat entry face, and an exit face made of Voronoi facets on a jittered grid.
+- Each facet has its own wedge angle and direction, and a cylindrical flute curvature. A smooth waviness (6 plane waves) and the hand tilt are added to every facet.
+- ρ = `--aperture` × W is the aperture radius projected on the crystal. It is both the blur radius of the facet borders and the lever arm of the astigmatic smear.
+- The scene is at infinity. The outgoing ray direction maps straight to a pixel of the footage, mirrored outside the frame.
+
+## Stages
+- `--show source`: the HDR scene after shake blur.
+- `--show coverage`: which facet feeds which pixel (soft colour patches; no hard borders should be visible).
+- A still at time t: `--out x.png --at 3`.
 
 ## Tuning
-- **Water flow.** Keep `--flow` below about ⅓ of the smallest cell size and use few octaves; high-frequency warp turns the polygons into crumpled paper. Calmer: `--flow-speed 0.06`; more liquid: `--flow 0.1 --ripple 0.4`.
-- **More recognisable:** `--refract 0.08 --zoom 1 --focus-breath 1`.
-- **Pure abstract light:** `--refract 0.4 --zoom 2.5 --bokeh 0.05`.
-- **Square bokeh / square world:** `--blades 4 --layers "square:0.2,square:0.1"`.
-- **Show the prism shapes again:** `--focus-breath 0.75 --bokeh 0.035`.
-- **More or fewer glints:** `--shimmer 4` / `--shimmer 1.5`. Finer flicker: `--shimmer-scale 16`.
-- **Calmer camera:** `--shake 0.008 --motion-blur 0.5`.
-- **Stronger sparkle:** `--glints 2000 --glint-gain 4`.
-- **Speed.** ~15 s/frame single-threaded at 1080×1350. Render in parallel chunks: `--range 0:63`, `--range 63:126`, … then join with ffmpeg concat and mux the clip's audio (see the 4-chunk recipe in SKILL.md Step 3). Each process needs ~2 GB.
+- **More abstract:** `--wedge 8,30 --facet 0.2`. **More recognisable:** `--wedge 2,10 --facet 0.4`.
+- **Longer silk streaks:** `--streak 0.09 --wavy 2`. **Crisper ghosts:** `--streak 0.02 --flat 0.6 --wavy 0.5`.
+- **Stronger rainbow:** `--glass sf11` with larger wedges. **Subtle:** `--glass bk7`.
+- **Softer cross-fades:** `--aperture 0.2`. **Visible facet shapes:** `--aperture 0.04`.
+- **More sparkle:** `--hdr 20`, and footage with small bright highlights (jewellery, water, eyes, sequins).
+- **Random streak directions instead of arcs:** `--flute random`.
+- **Brightness:** `--exposure`; `--glare 0` removes the veil for more contrast.
+
+## Cost
+~15 s/frame single-threaded at 1080×1350 with 17 taps. Render in parallel chunks with `--range a:b` (see SKILL.md Step 3). Preview with `--size 540x676 --taps 9`.
+
+## Limits of the model
+- The crystal is a thin plate: no ray walk between faces, and a single TIR bounce.
+- The aperture is sampled along one axis (the dominant smear direction), not over the full disc.
+- The scene is flat, at infinity.
+- A full path tracer (Blender Cycles / Houdini Karma with spectral dispersion, or a GLSL ray marcher in TouchDesigner) removes these limits when a GPU is available. The parameters here (glass, wedge angles, aperture, distances) carry over directly.

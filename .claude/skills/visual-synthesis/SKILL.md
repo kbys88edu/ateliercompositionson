@@ -38,7 +38,7 @@ To check for TD on an attached machine, run the check there (`_host`), never in 
 | One image + depth map → 3D point figure that breathes / frays to the beat | 11 Depth points (audio) | `depth_points.py` | Level → Threshold → TOP to POP → Noise ← Audio Analysis (kick/snare) → Delete layers → Bloom |
 | Grainy microscope "matter": gravity wells open cells with dense rims | 12 Gravity cells | `gravity_cells.py` | Attribute POP → (Keyboard/LFO → Math) → radial push → Lookup + Ramp → Phong point sprites |
 | Turn a video/photo itself into 3D: per-frame AI depth → solved camera → fly-through over a grid floor, cyber HUD + SFX on events | 13 Video to 3D | `video_to_3d.py` | Depth Anything (TOP) → TOP to POP → Point Transform → Camera COMP keyframes + Grid SOP → HUD TOPs · Blender: point cloud + camera |
-| Footage dissolved into light through hex / square prisms whose borders flow like water, rainbow edges, polygon lens bokeh + handheld shake blur | 14 Prism sparkle | `prism_sparkle.py` | GLSL hex/square grid → Displace ×3 (per channel) → Threshold lights → Bokeh (6-blade) → Transform shake + Directional Blur |
+| Footage shot through a hand-held cut crystal (prisming): soft overlapping ghosts, silky streaks, rainbow fringes, pearly veil — physically based | 14 Prism sparkle | `prism_sparkle.py` | GLSL ray refraction (Snell ×2, Sellmeier dispersion, aperture samples) or Blender/Karma spectral render |
 
 Watch `samples/NN-*.mp4` (poster: `.jpg`) to see what each method's defaults look like before choosing; `samples/README.md` lists the command for each. Regenerate all with `bash scripts/make_samples.sh`.
 
@@ -64,7 +64,7 @@ python3 $S/fluid_marble.py          --out marble.mp4 --seconds 6               #
 python3 $S/fluid_paint.py           --out paint.mp4 --seconds 8                # --show warp|color|wind|normal per stage
 python3 $S/depth_points.py          --input photo.jpg --depth depth.png --audio song.mp3 --out reel.mp4
 python3 $S/gravity_cells.py         --out cells.mp4 --seconds 8
-python3 $S/prism_sparkle.py         --input clip.mp4 --out prism.mp4                                  # --show sharp|light|cells
+python3 $S/prism_sparkle.py         --input clip.mp4 --out prism.mp4                                  # --show coverage|source
 python3 $S/video_to_3d.py           --input clip.mp4 --out cloud3d.mp4 --depth-cache clip_depth.npz   # --show depth first
 ```
 
@@ -99,7 +99,8 @@ When the user sends another tutorial, add it as a new method the same way:
 3. Implement as `scripts/<name>.py` with flags named after the TD parameters; add `methods/NN-<name>.md` and a row in the Step 2 table.
 4. Verify: render a still, look at it, compare against the tutorial's screenshot; run one numeric check where the method has an invariant (e.g. `curl_noise_particles.py --check-div` shows div ≈ 0 for curl vs ≈ 3 for gradient; `fluid_marble.py --check-div` shows the pressure projection works).
 5. Give multi-stage tutorials a `--show <stage>` flag (see `fluid_paint.py`) so each captioned stage can be compared on its own, and debug a simulation top-down in 2D before judging the 3D render.
-6. Render a 4 s sample into `samples/` (add the job to `make_samples.sh`, recompress grainy clips harder: crf 36) and a row in `samples/README.md`.
+6. For looks that come from a physical process (glass, water, lenses, light), research the physics first and list each visible phenomenon with its cause; implement the causes, not the appearances (see `methods/14-prism-sparkle.md`: four filter-stack attempts failed, the optics model matched at once).
+7. Render a 4 s sample into `samples/` (add the job to `make_samples.sh`, recompress grainy clips harder: crf 36) and a row in `samples/README.md`.
 
 **Reading a tutorial video.** Extract one frame per second (`ffmpeg -i tut.mp4 -vf fps=1,scale=480:-1 f_%03d.jpg`), tile them into one contact sheet and Read it; crop and Read full-res frames where parameter panels are visible. Node names tell the platform: `flipsolver`, `pointsfromvolume`, `attribwrangle`, `dopnet`, Redshift = **Houdini**; three-letter tiles (`Nul`, `Geo`, `TTo`, `Lkt`) = TouchDesigner.
 
@@ -129,8 +130,7 @@ When the user sends another tutorial, add it as a new method the same way:
 | Landscape footage looks tiny in a portrait render | Crop to 4:5 first, or raise `--zoom`; `cover_uv` does centre-crop for colour lookups |
 | Video-to-3D looks like a flat textured sheet | Points too big (`--point-size` ≤ 0.7 shows the points), camera never leaves the source view (needs ≥ 30° yaw / pull back), or `--far` too small for a deep scene |
 | Process killed while rendering 13 in parallel | each holds all frames + depth: ≤ 2 at a time, or lower `--grid` |
-| Prism still shows the original picture / reads as a smeared photo | The look needs far refraction (`--refract` ≥ 0.25, `--zoom` ≥ 1.5), polygon cells, and the lights must go through a polygon aperture (bokeh); swirl/streak blur alone is not "prism" |
-| Bokeh is soft blobs, not hexagons | Polygon discs only appear from small bright points: add point glints (`--glints`) and use a bright-rim kernel; large bright areas just blur |
+| Prism / crystal / glass look stays "fake" however many blurs and overlays are stacked | Simulate the optics instead (method 14): the glass is out of focus but the scene is in focus (facet coverage = mask ∗ aperture), deviation from Snell's law, colour from a real dispersion formula, streaks from curvature across the aperture, veil from Fresnel loss, sparkle from HDR highlights |
 | Sparkle / bokeh look "artificial" (stock overlay) | Uniform discs with bright rims and 4-point star crosses read as a stock overlay. Derive glints from the image's own light (edge highlights × flicker noise), streak them along a flow field, and use soft-edged round apertures |
 | `Permission denied` running a script | Call through `python3`, not the bare path |
 | ffmpeg not found | `apt-get install -y ffmpeg` (cloud) or install on the user's machine |

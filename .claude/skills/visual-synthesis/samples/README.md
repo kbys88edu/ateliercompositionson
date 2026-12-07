@@ -20,7 +20,7 @@ rebuild anywhere. To render the same set from your own material:
 | `11-depth-points.mp4` | procedural figure + depth → point cloud, noise layers on a synthetic beat | `depth_points.py` |
 | `12-gravity-cells.mp4` | grain field, gravity wells open drifting cells | `gravity_cells.py` |
 | `13-video-to-3d.mp4` | procedural test image → depth → 3D fly-through with grid floor, frustum, HUD, SFX | `video_to_3d.py --input img.png --grid 480` |
-| `14-prism-sparkle.mp4` | procedural test image dissolved through hex/square prisms, polygon bokeh, shake | `prism_sparkle.py --input img.png --spectral 5` |
+| `14-prism-sparkle.mp4` | procedural test image shot through a simulated cut crystal (refraction, dispersion, aperture smear) | `prism_sparkle.py --input img.png --taps 9` |
 
 Each `.jpg` is the middle frame (poster). Before promising a look to someone, open the matching sample:
 it shows what the defaults produce.
