@@ -4,6 +4,12 @@ Flute air + flutter, violin harmonics, clarinet breath, string tremolo — all m
 from band-limited noise (no plain sine tones), then a long synthetic hall reverb.
 Mixed under the click/glass effects track. Usage:
     python3 ambient.py sfx.wav out.wav
+    python3 ambient.py sfx.wav out.wav --stems DIR
+
+With --stems, the bed is the Studio Cucurbits recordings made by
+cucurbits_bed.py (DIR/bed_violin.wav, bed_flute.wav, bed_clarinet.wav,
+bed_cello.wav) instead of the noise synthesis; reverb, low cut and levels are
+the same.
 """
 import sys
 import wave
@@ -171,8 +177,20 @@ def rms_db(x):
     return 20 * np.log10(np.sqrt(np.mean(x ** 2)) + 1e-12)
 
 
-def main(sfx_path, out_path):
-    length = int((TOTAL + 0.5) * SR)
+# relative loudness of each recorded part (dB, after RMS matching)
+STEM_LEVELS = {"violin": -2.0, "flute": 0.0, "clarinet": -3.0, "cello": -2.0}
+
+
+def stems_bed(stem_dir, length):
+    bed = np.zeros((length, 2))
+    for name, db in STEM_LEVELS.items():
+        x = read_wav(f"{stem_dir}/bed_{name}.wav")[:length]
+        x = x / (np.sqrt(np.mean(x ** 2)) + 1e-12) * 10 ** (db / 20)
+        bed[: len(x)] += x
+    return bed
+
+
+def synth_bed(length):
     bed = np.zeros((length, 2))
     start = 0.0
     for dur, chord in zip(SCENES, CHORDS):
@@ -187,6 +205,12 @@ def main(sfx_path, out_path):
         i0 = int(s0 * SR)
         bed[i0:i0 + n] += seg * w[:, None]
         start += dur
+    return bed
+
+
+def main(sfx_path, out_path, stem_dir=None):
+    length = int((TOTAL + 0.5) * SR)
+    bed = stems_bed(stem_dir, length) if stem_dir else synth_bed(length)
 
     ir = hall_ir()
     bed = highpass(bed, 220)
@@ -215,4 +239,10 @@ def main(sfx_path, out_path):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1], sys.argv[2])
+    args = sys.argv[1:]
+    stems = None
+    if "--stems" in args:
+        i = args.index("--stems")
+        stems = args[i + 1]
+        del args[i:i + 2]
+    main(args[0], args[1], stems)
