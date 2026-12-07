@@ -45,7 +45,8 @@ Fringe widths are for 1080 px width and a 40° lens.
 
 ## Tuning
 - **More abstract:** `--wedge 8,30 --facet 0.2`. **More recognisable:** `--wedge 2,10 --facet 0.4`.
-- **Longer silk streaks:** `--streak 0.09 --wavy 2`. **Crisper ghosts:** `--streak 0.02 --flat 0.6 --wavy 0.5`.
+- **Longer silk streaks:** `--streak 0.09 --wavy 2`.
+- **Fully abstract, long silk (user-approved direction "more abstract, longer streaks"):** `--wedge 8,30 --facet 0.2 --streak 0.17 --wavy 2.4 --flat 0.05 --taps 31`. Raise `--taps` together with `--streak` (about 180 × streak), or the streaks break into bands. ~25 s/frame. **Crisper ghosts:** `--streak 0.02 --flat 0.6 --wavy 0.5`.
 - **Stronger rainbow:** `--glass sf11` with larger wedges. **Subtle:** `--glass bk7`.
 - **Softer cross-fades:** `--aperture 0.2`. **Visible facet shapes:** `--aperture 0.04`.
 - **More sparkle:** `--hdr 20`, and footage with small bright highlights (jewellery, water, eyes, sequins).
