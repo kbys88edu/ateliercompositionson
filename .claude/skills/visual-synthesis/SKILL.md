@@ -38,7 +38,7 @@ To check for TD on an attached machine, run the check there (`_host`), never in 
 | One image + depth map → 3D point figure that breathes / frays to the beat | 11 Depth points (audio) | `depth_points.py` | Level → Threshold → TOP to POP → Noise ← Audio Analysis (kick/snare) → Delete layers → Bloom |
 | Grainy microscope "matter": gravity wells open cells with dense rims | 12 Gravity cells | `gravity_cells.py` | Attribute POP → (Keyboard/LFO → Math) → radial push → Lookup + Ramp → Phong point sprites |
 | Turn a video/photo itself into 3D: per-frame AI depth → solved camera → fly-through over a grid floor, cyber HUD + SFX on events | 13 Video to 3D | `video_to_3d.py` | Depth Anything (TOP) → TOP to POP → Point Transform → Camera COMP keyframes + Grid SOP → HUD TOPs · Blender: point cloud + camera |
-| Footage dissolved into light through hex / square prisms, rainbow edges, polygon lens bokeh + handheld shake blur | 14 Prism sparkle | `prism_sparkle.py` | GLSL hex/square grid → Displace ×3 (per channel) → Threshold lights → Bokeh (6-blade) → Transform shake + Directional Blur |
+| Footage dissolved into light through hex / square prisms whose borders flow like water, rainbow edges, polygon lens bokeh + handheld shake blur | 14 Prism sparkle | `prism_sparkle.py` | GLSL hex/square grid → Displace ×3 (per channel) → Threshold lights → Bokeh (6-blade) → Transform shake + Directional Blur |
 
 Watch `samples/NN-*.mp4` (poster: `.jpg`) to see what each method's defaults look like before choosing; `samples/README.md` lists the command for each. Regenerate all with `bash scripts/make_samples.sh`.
 

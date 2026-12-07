@@ -168,8 +168,8 @@ def main():
     ap.add_argument("--cell-zoom", type=float, default=0.45, help="log spread of per-cell zoom")
     ap.add_argument("--cell-rot", type=float, default=0.9, help="per-cell rotation spread (rad)")
     ap.add_argument("--zoom", type=float, default=1.8, help="source zoom: >1 shows texture, not objects")
-    ap.add_argument("--drift", type=float, default=0.05, help="lattice slide speed (x width / s)")
-    ap.add_argument("--spin", type=float, default=0.06, help="lattice rotation speed (rad / s)")
+    ap.add_argument("--drift", type=float, default=0.02, help="lattice slide speed (x width / s)")
+    ap.add_argument("--spin", type=float, default=0.02, help="lattice rotation speed (rad / s)")
     ap.add_argument("--facet", type=float, default=0.45, help="cut-glass shading per cell")
     ap.add_argument("--bevel", type=float, default=1.2, help="bright prism edges")
     ap.add_argument("--spectral", type=int, default=6)
@@ -180,13 +180,17 @@ def main():
     ap.add_argument("--light-gain", type=float, default=1.2, help="HDR boost of the lights")
     ap.add_argument("--glints", type=int, default=900, help="point lights that open into crisp polygon bokeh")
     ap.add_argument("--glint-gain", type=float, default=2.5)
-    ap.add_argument("--plate-warp", type=float, default=0.06, help="bend the prism grid (x width) so it is not tiles")
+    ap.add_argument("--flow", type=float, default=0.07, help="water flow of the prism borders (x width)")
+    ap.add_argument("--flow-scale", type=float, default=0.8, help="size of the liquid swirls (smaller = bigger)")
+    ap.add_argument("--flow-speed", type=float, default=0.12, help="how fast the liquid moves (slow = calm)")
+    ap.add_argument("--ripple", type=float, default=0.25, help="travelling swells on top of the flow")
+    ap.add_argument("--content-flow", type=float, default=0.4, help="how much the refracted picture flows along")
     ap.add_argument("--blades", type=int, default=6, help="aperture blades: 6 hex, 4 square, 8 octagon")
     ap.add_argument("--bokeh", type=float, default=0.035, help="defocus radius (x width)")
     ap.add_argument("--bokeh-big", type=float, default=0.075, help="radius of the big highlight discs")
     ap.add_argument("--focus-breath", type=float, default=0.75, help="0 = constant blur, 1 = pulls into focus")
     ap.add_argument("--breath-speed", type=float, default=0.22, help="focus cycles per second")
-    ap.add_argument("--shake", type=float, default=0.025, help="handheld shake (x width)")
+    ap.add_argument("--shake", type=float, default=0.018, help="handheld shake (x width)")
     ap.add_argument("--motion-blur", type=float, default=1.0, help="shutter: blur along shake velocity")
     # grade
     ap.add_argument("--exposure", type=float, default=1.7)
@@ -216,6 +220,10 @@ def main():
     pang = rng.uniform(0, 2 * np.pi, len(plates))
     pdir = rng.uniform(0, 2 * np.pi, len(plates))
     shake_ph = rng.uniform(0, 2 * np.pi, (3, 4))
+    perlin = vslib.Perlin3(args.seed + 101)
+    swell_dir = rng.uniform(0, 2 * np.pi, 3)
+    swell_k = rng.uniform(2.0, 4.0, 3)
+    swell_w = rng.uniform(0.6, 1.2, 3)
     glx, gly = rng.random(args.glints), rng.random(args.glints)
     glv = rng.normal(0, 1, (args.glints, 2))
     glf = rng.uniform(0.8, 3.5, args.glints)
@@ -263,14 +271,33 @@ def main():
         Xs = W / 2 + cr * (X - W / 2) - sr_ * (Y - H / 2) + sk[0]
         Ys = H / 2 + sr_ * (X - W / 2) + cr * (Y - H / 2) + sk[1]
 
-        # bend the plates (a low-frequency warp) so the lattice is not a straight tile grid
-        if args.plate_warp > 0:
-            wx = (np.sin(Ys / W * 3.1 + t * 0.4 + 1.0) + 0.6 * np.sin(Xs / W * 5.3 - Ys / W * 2.2 + t * 0.3)) * \
-                args.plate_warp * W * 0.5
-            wy = (np.sin(Xs / W * 2.7 - t * 0.35 + 2.0) + 0.6 * np.sin(Ys / W * 4.6 + Xs / W * 1.9 - t * 0.25)) * \
-                args.plate_warp * W * 0.5
+        # water flow: the prism borders sway and drift like a slow liquid surface
+        # (two-stage domain-warped fBm + travelling swells, on a coarse grid, upsampled)
+        if args.flow > 0:
+            st = 6
+            xl, yl = Xs[::st, ::st] / W * args.flow_scale, Ys[::st, ::st] / W * args.flow_scale
+            tf = t * args.flow_speed
+            qx = vslib.fbm(perlin, xl + 0.6 * tf, yl, np.full_like(xl, tf), octaves=2)
+            qy = vslib.fbm(perlin, xl + 5.2, yl - 0.4 * tf, np.full_like(xl, tf + 3.0), octaves=2)
+            rx = vslib.fbm(perlin, 1.7 * xl + 1.8 * qx + 0.8 * tf + 1.7, 1.7 * yl + 1.8 * qy,
+                           np.full_like(xl, 1.3 * tf + 6.0), octaves=3, gain=0.35)
+            ry = vslib.fbm(perlin, 1.7 * xl + 1.8 * qx + 8.3, 1.7 * yl + 1.8 * qy - 0.6 * tf,
+                           np.full_like(xl, 1.3 * tf + 9.0), octaves=3, gain=0.35)
+            sw_x = np.zeros_like(xl)
+            sw_y = np.zeros_like(xl)
+            for wi in range(3):                                      # slow swells crossing the frame
+                ang_w = swell_dir[wi]
+                ph_w = (xl * math.cos(ang_w) + yl * math.sin(ang_w)) * swell_k[wi] - t * swell_w[wi] * args.flow_speed * 8
+                sw_x += np.sin(ph_w) * math.cos(ang_w) / (wi + 1)
+                sw_y += np.sin(ph_w) * math.sin(ang_w) / (wi + 1)
+            fx = (0.6 * qx + rx) + args.ripple * sw_x
+            fy = (0.6 * qy + ry) + args.ripple * sw_y
+            up = lambda a: np.asarray(Image.fromarray(a.astype(np.float32)).resize(
+                (a.shape[1] * st, a.shape[0] * st), Image.BICUBIC))[:H, :W]
+            wx, wy = up(fx) * args.flow * W, up(fy) * args.flow * W
             Xp, Yp = Xs + wx, Ys + wy
         else:
+            wx = wy = 0.0
             Xp, Yp = Xs, Ys
         # ---- prism plates
         sharp = np.zeros((H, W, 3), np.float32)
@@ -279,15 +306,17 @@ def main():
             ang = pang[pi_] + args.spin * t * (1 if pi_ % 2 == 0 else -0.7)
             shift = (math.cos(pdir[pi_]) * args.drift * W * t, math.sin(pdir[pi_]) * args.drift * W * t)
             cid, cx, cy, lx, ly, e, nx, ny = pl.cells(Xp, Yp, ang, shift)
-            th = pl.rot[cid] + 0.25 * np.sin(t * 0.6 + pl.ph[cid, 0])
+            th = pl.rot[cid] + 0.2 * np.sin(t * 0.25 + pl.ph[cid, 0])
             z = pl.zoom[cid] / args.zoom
             ct, st = np.cos(th), np.sin(th)
             lx_f = lx * pl.flip[cid]
             mx = (ct * lx_f - st * ly) * z
             my = (st * lx_f + ct * ly) * z
-            osc = 0.8 + 0.2 * np.sin(t * 0.7 + pl.ph[cid, 1])
+            osc = 0.8 + 0.2 * np.sin(t * 0.25 + pl.ph[cid, 1])
             bx = W / 2 + (cx - W / 2) / args.zoom + pl.off[cid, 0] * osc
             by = H / 2 + (cy - H / 2) / args.zoom + pl.off[cid, 1] * osc
+            bx = bx + wx * args.content_flow
+            by = by + wy * args.content_flow
             acc = np.zeros((H, W, 3), np.float32)
             edge_w = e ** 3 * args.edge_dispersion * W
             for k, w in zip(ks, sw):
@@ -297,7 +326,7 @@ def main():
             tilt = (lx * pl.light[cid, 0] + ly * pl.light[cid, 1]) / pl.size
             shade = pl.gain[cid] * (1 + args.facet * tilt * 2)
             bev = np.clip((e - 0.84) / 0.16, 0, 1) ** 2 * args.bevel * pl.bev[cid] * \
-                (0.6 + 0.4 * np.sin(t * 2.0 + pl.ph[cid, 2]))
+                (0.6 + 0.4 * np.sin(t * 0.8 + pl.ph[cid, 2]))
             lum_here = vslib.luminance(acc)
             layer = acc * np.clip(shade, 0.2, None)[..., None] + (bev * (0.25 + lum_here))[..., None] * \
                 np.array([1.0, 0.98, 0.95], np.float32)

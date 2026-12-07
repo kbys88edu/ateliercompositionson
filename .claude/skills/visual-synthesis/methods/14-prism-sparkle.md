@@ -11,7 +11,8 @@ Script: `scripts/prism_sparkle.py` · Reference: a Pinterest prism-light clip. U
 | Step | Code | TD equivalent |
 |---|---|---|
 | Prism plates | `--layers "hex:0.24,square:0.14,hex:0.075"` (kind:cell size × width). Each cell looks `--refract 0.28` × width away, with zoom `--cell-zoom`, rotation `--cell-rot` and a random mirror. `--zoom 1.8` shows texture, not objects | GLSL hex/square grid → Displace TOP, 3 plates → Composite |
-| Plates move | Slide with `--drift`, counter-rotate with `--spin`, and bend with `--plate-warp` (so the grid isn't tiles) | Transform TOP + Noise displace |
+| Plates move | Slide with `--drift 0.02` and counter-rotate with `--spin 0.02`, both slow | Transform TOP |
+| Water flow of the borders | The cell borders sway and drift like a slow liquid surface. A two-stage domain-warped fBm (2 octaves, then 3 at gain 0.35, so the curves are large rather than crinkly) plus 3 travelling swells is computed on a coarse grid and upsampled: `--flow 0.07 --flow-scale 0.8 --flow-speed 0.12 --ripple 0.25`. The refracted picture flows along with it (`--content-flow 0.4`) | Noise TOP (2–3 harmonics, slow time) → Displace TOP before the cell GLSL |
 | Cut glass | facet tilt shading `--facet`, bright bevel edges on a random subset of cells (`--bevel`), twinkling | Ramp × Edge TOP |
 | Dispersion | `--spectral 6` wavelengths, `--dispersion 0.2`, plus extra split at prism edges `--edge-dispersion` | per-channel Displace |
 | Light | highlights above `--threshold` boosted to HDR (`--light-gain`) | Level → Threshold → Add |
@@ -22,6 +23,7 @@ Script: `scripts/prism_sparkle.py` · Reference: a Pinterest prism-light clip. U
 Stages: `--show sharp` (prism plates, no lens), `--show light` (what becomes bokeh), `--show cells`. A still at time t: `--out x.png --at 2`.
 
 ## Tuning
+- **Water flow.** Keep `--flow` below about ⅓ of the smallest cell size and use few octaves; high-frequency warp turns the polygons into crumpled paper. Calmer: `--flow-speed 0.06`; more liquid: `--flow 0.1 --ripple 0.4`.
 - **More recognisable:** `--refract 0.08 --zoom 1 --focus-breath 1`.
 - **Pure abstract light:** `--refract 0.4 --zoom 2.5 --bokeh 0.05`.
 - **Square bokeh / square world:** `--blades 4 --layers "square:0.2,square:0.1"`.
