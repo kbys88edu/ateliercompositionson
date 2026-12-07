@@ -131,5 +131,6 @@ When the user sends another tutorial, add it as a new method the same way:
 | Process killed while rendering 13 in parallel | each holds all frames + depth: ≤ 2 at a time, or lower `--grid` |
 | Prism still shows the original picture / reads as a smeared photo | The look needs far refraction (`--refract` ≥ 0.25, `--zoom` ≥ 1.5), polygon cells, and the lights must go through a polygon aperture (bokeh); swirl/streak blur alone is not "prism" |
 | Bokeh is soft blobs, not hexagons | Polygon discs only appear from small bright points: add point glints (`--glints`) and use a bright-rim kernel; large bright areas just blur |
+| Sparkle / bokeh look "artificial" (stock overlay) | Uniform discs with bright rims and 4-point star crosses read as a stock overlay. Derive glints from the image's own light (edge highlights × flicker noise), streak them along a flow field, and use soft-edged round apertures |
 | `Permission denied` running a script | Call through `python3`, not the bare path |
 | ffmpeg not found | `apt-get install -y ffmpeg` (cloud) or install on the user's machine |
