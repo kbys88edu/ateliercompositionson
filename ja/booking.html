@@ -122,6 +122,44 @@
       text-align: center;
     }
 
+    /* 共通CSSで見出しが右にずれ、フォームが画面幅いっぱいになるのを戻す */
+    body.acs-editorial main > h1 {
+      margin-inline: auto !important;
+    }
+
+    body.acs-editorial main > #booking-form {
+      width: calc(100% - 40px) !important;
+      max-width: 760px !important;
+      margin-inline: auto !important;
+    }
+
+    .recruit {
+      max-width: 620px;
+      margin: 36px auto 40px;
+      padding: 28px 16px;
+      border-top: 1px solid var(--fine-line);
+      border-bottom: 1px solid var(--fine-line);
+      text-align: center;
+    }
+
+    body.acs-editorial main .recruit h2 {
+      margin: 0;
+      font-size: 20px !important;
+      font-weight: 500;
+      line-height: 1.7 !important;
+    }
+
+    .recruit p {
+      margin: 12px 0 0;
+      font-size: 15px;
+      line-height: 1.9;
+    }
+
+    .recruit h2 span,
+    .recruit p span {
+      display: inline-block;
+    }
+
     .badges {
       display: flex;
       justify-content: center;
@@ -395,6 +433,14 @@
     <div class="kicker">Free Consultation</div>
     <div class="mark" aria-hidden="true"></div>
     <h1>30分無料相談<br>お申し込み</h1>
+
+    <!-- 募集枠：1名決まったら、この section を削除する -->
+    <section class="recruit" aria-labelledby="recruit-title">
+      <h2 id="recruit-title"><span>Advanced 個人レッスン</span> <span>新規生徒募集、のこりわずか</span></h2>
+      <p>制作中の作品、受験、ポートフォリオ、公募の準備などを、<span>一対一で進めるオンラインレッスンです。</span></p>
+      <p><span>8,000円 / 60分</span></p>
+      <p>まずは30分の無料相談で、<span>作品や目標をお聞かせください。</span></p>
+    </section>
 
     <p class="intro">
       入力は2〜3分で完了します。<br>
