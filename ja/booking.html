@@ -6,7 +6,7 @@
   <title>30分無料相談 お申し込み｜Atelier Composition Son</title>
   <meta name="description" content="Atelier Composition Sonの30分無料相談専用フォーム。作曲、DTM、音楽理論、ソルフェージュ、和声・対位法、電子音響、AI音楽制作、受験・ポートフォリオについて相談できます。" />
   <link rel="canonical" href="https://ateliercompositionson.com/ja/booking.html" />
-  <meta property="og:image" content="https://ateliercompositionson.com/images/contact_hero.png" />
+  <meta property="og:image" content="https://ateliercompositionson.com/images/contact-card.jpg" />
   <link rel="icon" href="../images/acs-logo.png" type="image/png" />
 
   <style>
@@ -120,6 +120,42 @@
       font-size: 17px;
       line-height: 1.9;
       text-align: center;
+    }
+
+    /* 見出し：サイトのガラスの面に、文字と切り抜いた人物を重ねる */
+    body.acs-editorial main > .contact-hero {
+      position: relative;
+      width: min(100% - 40px, 760px);
+      aspect-ratio: 2.3;
+      margin: 0 auto 40px;
+      overflow: hidden;
+      container-type: inline-size;
+      background: rgba(255, 255, 255, 0.28);
+      -webkit-backdrop-filter: blur(10px);
+      backdrop-filter: blur(10px);
+      border-radius: 16px;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.10), 0 1px 1px rgba(0, 0, 0, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.55) !important;
+    }
+
+    .contact-hero__word {
+      position: absolute;
+      left: 6%;
+      bottom: 11%;
+      font-family: var(--q-brand);
+      font-size: 14cqw;
+      font-weight: 400;
+      line-height: 1;
+      letter-spacing: -0.02em;
+      color: #111;
+    }
+
+    body.acs-editorial .contact-hero img {
+      position: absolute;
+      right: 0;
+      bottom: 0;
+      width: auto;
+      height: 90%;
+      max-width: none;
     }
 
     /* 共通CSSで見出しが右にずれ、フォームが画面幅いっぱいになるのを戻す */
@@ -426,8 +462,9 @@
   <header class="acs-site-header" data-shared-header></header>
 
   <main>
-    <figure class="form-hero" aria-label="Contact form">
-      <img src="../images/contact_hero.png" width="1392" height="783" alt="Contact form - 無料相談申し込みフォームのイメージ">
+    <figure class="form-hero contact-hero">
+      <span class="contact-hero__word" lang="en">Contact</span>
+      <img src="../images/contact-wave.webp" width="670" height="814" alt="手を振る講師の小林祥恵">
     </figure>
 
     <div class="kicker">Free Consultation</div>

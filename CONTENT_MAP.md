@@ -157,7 +157,7 @@ Technical standardization and unresolved factual decisions are documented separa
 | `images/music-theory-hero.jpeg` | Music theory detail hero |
 | `images/solfege-hero.jpg` | Solfège detail hero |
 | `images/emailfeedback_hero.png` | Written feedback detail hero |
-| `images/contact_hero.png` | Consultation booking page |
+| `images/contact-wave.webp` | Consultation booking page |
 
 ## 9. Content that must not be silently removed
 
