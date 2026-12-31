@@ -262,7 +262,7 @@ class JapaneseHomepageTests(unittest.TestCase):
                     "lazy",
                 ),
                 (
-                    "https://www.youtube.com/embed/SgYGcZS1Mp4",
+                    "https://www.youtube.com/embed/LeU-v94CTrE",
                     "Digi Ugi",
                     "lazy",
                 ),
